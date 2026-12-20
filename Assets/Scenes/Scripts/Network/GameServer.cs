@@ -53,9 +53,12 @@ public partial class GameServer
     }
 
 #endif
+    // Both decks can be shuffled within the same clock tick on .NET Framework.
+    private readonly System.Random shuffleRandom = new System.Random(Guid.NewGuid().GetHashCode());
+
     private void ShuffleDeck(List<Card> deck)
     {
-        System.Random rng = new System.Random();
+        var rng = shuffleRandom;
         int n = deck.Count;
         while (n > 1) { n--; int k = rng.Next(n + 1); Card value = deck[k]; deck[k] = deck[n]; deck[n] = value; }
     }
