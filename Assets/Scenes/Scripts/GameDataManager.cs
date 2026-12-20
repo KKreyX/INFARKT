@@ -4,7 +4,7 @@ using UnityEngine;
 public class PlayerStats
 {
     public int playerId;
-    public int maxHealth = 25;
+    public int maxHealth = 30;
     public int currentHealth;
     public int maxActionPoints = 5;
     public int currentActionPoints;

@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using UnityEngine;
+
 
 [System.Serializable]
 public class ServerGameState
@@ -8,18 +8,90 @@ public class ServerGameState
     public class PlayerState
     {
         public int playerId = 1;
-        public int health = 25;
+        public int health = 30;
         public int actionPoints = 5;
         public List<Card> hand = new List<Card>();
         public List<Card> deck = new List<Card>();
         public List<Card> graveyard = new List<Card>();
         public List<Card> eternalSleep = new List<Card>();
+        public List<Card> etherBook = new List<Card>();
+        public List<Card> arcanum = new List<Card>();
+
+        public bool Cast(string id, bool fromHand)
+        {
+            var card = fromHand ? hand.Find(c => c.cardId == id)
+                : etherBook.Find(c => c.cardId == id) ?? arcanum.Find(c => c.cardId == id);
+            if (card == null || !card.ReadyToCast || card.actionPointCost < 0 ||
+                card.actionPointCost > actionPoints) return false;
+            if (fromHand)
+            {
+                hand.Remove(card);
+                card.ownerId = playerId;
+                (card.isArcane ? arcanum : etherBook).Add(card);
+            }
+            actionPoints -= card.actionPointCost;
+            if (card.isArcane) card.isArmed = true;
+            else card.currentCooldown = card.cooldown;
+            return true;
+        }
+
+        // Trigger resolution belongs to the individual card effect on the server.
+        public bool ResolveArcana(string id)
+        {
+            var card = arcanum.Find(c => c.cardId == id && c.isArmed);
+            if (card == null) return false;
+            card.isArmed = false;
+            card.currentCooldown = card.cooldown;
+            return true;
+        }
+
+        public void AdvanceCooldowns()
+        {
+            foreach (var card in etherBook)
+                if (card.currentCooldown > 0) card.currentCooldown--;
+            foreach (var card in arcanum)
+                if (card.currentCooldown > 0) card.currentCooldown--;
+        }
+
+        public PlayerState PublicView()
+        {
+            var copy = (PlayerState)MemberwiseClone();
+            copy.arcanum = new List<Card>();
+            copy.etherBook = etherBook.ConvertAll(c => c.PublicSpell());
+            copy.hand = HiddenCards(hand.Count);
+            copy.deck = HiddenCards(deck.Count);
+            return copy;
+        }
+
+        private static List<Card> HiddenCards(int count)
+        {
+            var cards = new List<Card>(count);
+            for (int i = 0; i < count; i++)
+                cards.Add(new Card("", CardType.Number, 0, -1, 0, CardCategory.Unit) { cardId = "hidden-" + i });
+            return cards;
+        }
         public bool attackedThisTurn = false;
         public bool hasResetHand;
         public bool actedThisTurn;
 
         public bool CanResetHand() => !hasResetHand && !actedThisTurn && hand.Count > 0 && deck.Count > 0;
     }
+
+    public int timeoutWinner;
+    public const int Draw = -1;
+    public int Winner => timeoutWinner != 0 ? timeoutWinner : player1.health <= 0 && player2.health <= 0 ? Draw :
+        player1.health <= 0 ? 2 : player2.health <= 0 ? 1 : 0;
+
+    public ServerGameState ForPlayer(int id)
+    {
+        var snapshot = (ServerGameState)MemberwiseClone();
+        if (id != 1) snapshot.player1 = player1.PublicView();
+        if (id != 2) snapshot.player2 = player2.PublicView();
+        return snapshot;
+    }
+
+    public static int RevivalCost(Card card) =>
+        card.cardType == CardType.K || card.cardType == CardType.T ? 3 : 2;
 
     public PlayerState player1 = new PlayerState { playerId = 1 };
     public PlayerState player2 = new PlayerState { playerId = 2 };
@@ -33,10 +105,14 @@ public class ServerGameState
         public int attackerOwner;
         public BoardPosition attackerPosition;
         public int counterDamage = -1;
+        public int absorbed, counterAbsorbed;
     }
 
     public BoardState board = new BoardState();
     public CardHit lastCardHit;
+    public int eventNumber;
+    public string publicEvent;
+    public int eventPlayer;
     public int currentPlayerId = 1;
     public int round = 0;
 

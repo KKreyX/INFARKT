@@ -31,6 +31,23 @@ public class TurnManager : MonoBehaviour
     {
         if (Instance == null) Instance = this;
         else Destroy(gameObject);
+        if (turnAnnouncement)
+        {
+            var label = turnAnnouncement.rectTransform;
+            var background = MatchUI.Box(label.parent, "Turn backdrop", label.anchoredPosition.x,
+                label.anchoredPosition.y, 470, 86, new Color32(7, 18, 23, 246));
+            background.GetComponent<Image>().raycastTarget = false;
+            background.SetSiblingIndex(label.GetSiblingIndex());
+            label.SetParent(background, false);
+            label.anchoredPosition = Vector2.zero;
+            turnAnnouncement.color = new Color32(222, 243, 231, 255);
+            turnAnnouncement.enableAutoSizing = true;
+            turnAnnouncement.fontSizeMax = 51;
+            turnAnnouncement.fontSizeMin = 29;
+            turnAnnouncement.raycastTarget = false;
+            turnBanner = background.gameObject;
+            turnBanner.SetActive(false);
+        }
     }
 
     void Start()
@@ -72,20 +89,26 @@ public class TurnManager : MonoBehaviour
         }
     }
 
+    private GameObject turnBanner;
+
     private void ShowTurnAnnouncement(int player)
     {
         if (turnAnnouncement == null) return;
 
         if (announcementRoutine != null) StopCoroutine(announcementRoutine);
-        turnAnnouncement.text = player == GetLocalPlayerId() ? "Ваш ход" : "Ход противника";
+        bool mine = player == GetLocalPlayerId();
+        turnAnnouncement.color = mine ? new Color32(222, 243, 231, 255) : new Color32(255, 190, 179, 255);
+        turnAnnouncement.text = mine ? "Ваш ход" : "Ход противника";
         turnAnnouncement.gameObject.SetActive(true);
+        if (turnBanner) turnBanner.SetActive(true);
         announcementRoutine = StartCoroutine(HideTurnAnnouncement());
     }
 
     private System.Collections.IEnumerator HideTurnAnnouncement()
     {
         yield return new WaitForSecondsRealtime(AnnouncementSeconds);
-        turnAnnouncement.gameObject.SetActive(false);
+        if (turnBanner) turnBanner.SetActive(false);
+        else turnAnnouncement.gameObject.SetActive(false);
         announcementRoutine = null;
     }
 

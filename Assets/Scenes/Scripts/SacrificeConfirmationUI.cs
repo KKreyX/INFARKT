@@ -93,7 +93,8 @@ public class SacrificeConfirmationUI : MonoBehaviour
     }
 
     private void Confirm() { Hide(); OnConfirmed?.Invoke(); }
-    private void Cancel() { Hide(); OnCancelled?.Invoke(); }
+    public int CancelFrame {get; private set;} = -1;
+    private void Cancel() { CancelFrame=Time.frameCount; Hide(); OnCancelled?.Invoke(); }
 
     void OnDestroy()
     {

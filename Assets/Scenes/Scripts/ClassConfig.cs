@@ -6,6 +6,8 @@ public class ClassConfig : ScriptableObject
 {
     public string className;
     public int classId;
+    [Tooltip("Рамка с флажком для карт этого класса")]
+    public Sprite cardFrame;
 
     public UnitCardSettings[] unitCards = new UnitCardSettings[5];
     public SpellCardSettings[] spellCards = new SpellCardSettings[5]; // Возвращено на 5
@@ -43,11 +45,11 @@ public class ClassConfig : ScriptableObject
             maxHealth = settings.health,
             className = this.className,
             armorPhysical = settings.armorPhysical,
-            armorMagic = settings.armorMagic,
             attackType = settings.attackType,
             requiresSacrifice = settings.requiresSacrifice,
             sacrificeAPCost = settings.sacrificeAPCost,
             isNamed = settings.isNamed,
+            passiveDescription = settings.passiveDescription,
             abilityDescription = settings.abilityDescription
         };
         return card;
@@ -65,11 +67,11 @@ public class ClassConfig : ScriptableObject
             maxHealth = settings.health,
             className = this.className,
             armorPhysical = settings.armorPhysical,
-            armorMagic = settings.armorMagic,
             attackType = settings.attackType,
             requiresSacrifice = settings.requiresSacrifice,
             sacrificeAPCost = settings.sacrificeAPCost,
             isNamed = settings.isNamed,
+            passiveDescription = settings.passiveDescription,
             abilityDescription = settings.abilityDescription
         };
         return card;
@@ -83,6 +85,9 @@ public class ClassConfig : ScriptableObject
         {
             className = this.className,
             isArcane = settings.isArcane,
+            abilityType = settings.isArcane ? AbilityType.Arcane : AbilityType.Spell,
+            cooldown = System.Math.Max(1, settings.cooldown),
+            maxCooldown = System.Math.Max(1, settings.cooldown),
             abilityDescription = settings.description
         };
         return card;
@@ -110,8 +115,8 @@ public class UnitCardSettings
     [Range(0, 20)] public int health = 2;
     [Range(0, 10)] public int actionPointCost = 1;
     [TextArea(1, 3)] public string abilityDescription = "";
-    [Range(0, 5)] public int armorPhysical = 0;
-    [Range(0, 5)] public int armorMagic = 0;
+    [TextArea(1, 3)] public string passiveDescription = "";
+    [InspectorName("Броня"), Range(0, 5)] public int armorPhysical = 0;
     public AttackType attackType = AttackType.Physical;
     public bool requiresSacrifice = false;
     [Range(0, 5)] public int sacrificeAPCost = 0;
@@ -126,6 +131,8 @@ public class SpellCardSettings
     [TextArea(2, 4)] public string description = "";
     [Range(0, 10)] public int actionPointCost = 1;
     public bool isArcane = false;
+    [Tooltip("Число ходов владельца до повторного применения")]
+    public int cooldown = 1;
 }
 
 [System.Serializable]
@@ -137,8 +144,8 @@ public class SpecialCardSettings
     [Range(0, 20)] public int health = 5;
     [Range(0, 10)] public int actionPointCost = 2;
     [TextArea(1, 3)] public string abilityDescription = "";
-    [Range(0, 5)] public int armorPhysical = 0;
-    [Range(0, 5)] public int armorMagic = 0;
+    [TextArea(1, 3)] public string passiveDescription = "";
+    [InspectorName("Броня"), Range(0, 5)] public int armorPhysical = 0;
     public AttackType attackType = AttackType.Physical;
     public bool requiresSacrifice = false;
     [Range(0, 5)] public int sacrificeAPCost = 0;

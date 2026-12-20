@@ -44,13 +44,7 @@ public class RoleButton : MonoBehaviour
         Role = role;
         onClickCallback = callback;
 
-        if (roleText != null)
-        {
-            if (role == "player")
-                roleText.text = $"Игрок {playerId + 1}";
-            else
-                roleText.text = $"Зритель {playerId - 1}";
-        }
+        if (roleText != null) roleText.text = playerId == 0 ? "Первый игрок" : "Второй игрок";
 
         if (button != null)
             button.onClick.AddListener(OnClick);
@@ -70,7 +64,7 @@ public class RoleButton : MonoBehaviour
                 statusText.text = youText;
                 statusText.color = Color.white;
             }
-            isInteractable = false;
+            isInteractable = canInteract;
         }
         else if (isOccupied)
         {

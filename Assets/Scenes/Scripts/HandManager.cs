@@ -112,6 +112,7 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
 
     public void CancelSelection()
     {
+        if (selectedCardView && cardPreviewUI) cardPreviewUI.HideIfShowing(selectedCardView.GetCurrentCard().cardId);
         DeselectCurrentCard(true);
         if (BoardManager.Instance != null) 
         {
@@ -125,8 +126,7 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
         foreach (var view in cardViews)
         {
             if (view == null) continue;
-            Outline outline = view.GetComponent<Outline>();
-            if (outline == null) outline = view.gameObject.AddComponent<Outline>();
+
             
             if (active)
             {
@@ -138,16 +138,11 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
                     else if (card.cardType != CardType.Number && highlightSpecial) shouldHighlight = true;
                 }
                 
-                outline.enabled = shouldHighlight;
-                if (shouldHighlight) 
-                { 
-                    outline.effectColor = highlightColor ?? defaultColor; 
-                    outline.effectDistance = new Vector2(3, 3); 
-                }
+                view.SetActionGlow(shouldHighlight ? highlightColor ?? defaultColor : (Color?)null);
             }
             else
             {
-                outline.enabled = false;
+                view.SetActionGlow(null);
             }
         }
     }
@@ -361,6 +356,11 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
         }
 
         if (selectedCardView == cardView) { CancelSelection(); return; }
+        if (TurnManager.Instance && PlayerId != TurnManager.Instance.GetCurrentPlayer())
+        {
+            ShowPreview(card);
+            return;
+        }
 
         if (selectedCardView != null) DeselectCurrentCard(true);
 
@@ -377,6 +377,11 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
         ShowPreview(card);
 
         bool isLocalTurn = (PlayerId == TurnManager.Instance?.GetCurrentPlayer());
+        if (card.category == CardCategory.Spell)
+        {
+            BoardManager.Instance.cardPreviewUI.OfferSpell(card, true);
+            return;
+        }
 
         if (card.category == CardCategory.Unit && isLocalTurn)
         {
@@ -390,7 +395,7 @@ public class HandManager : MonoBehaviour, IPointerEnterHandler, IPointerMoveHand
                 if (BoardManager.Instance != null && BoardManager.Instance.HasEmptySlot(PlayerId))
                     BoardManager.Instance.StartPlacementFromHand(cardView, PlayerId);
                 else
-                    DeselectCurrentCard(true);
+                    CancelSelection();
             }
         }
     }

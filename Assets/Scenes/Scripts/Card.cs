@@ -1,4 +1,4 @@
-using UnityEngine;
+
 using System.Collections.Generic;
 
 public enum CardType { Number, J, Q, D, K, T }
@@ -27,6 +27,7 @@ public class Card
     public bool hasSpecialAbility;
     public string specialAbilityName;
     public string abilityDescription;
+    public string passiveDescription;
     public int cooldown = 1;
     public bool hasArcaneAlternative;
     public string spellEffectName;
@@ -44,22 +45,33 @@ public class Card
     public int ownerId = -1;
     public BoardPosition boardPosition = BoardPosition.None;
     public int armorPhysical;
-    public int armorMagic;
     public AttackType attackType = AttackType.Physical;
     
     public bool requiresSacrifice = false; 
     public int sacrificeAPCost = 0;        
     public bool isSacrificePaid = false;   
     public bool isArcane = false; // ДОБАВЛЕНО
+    public bool isArmed;
+    public bool ReadyToCast => category == CardCategory.Spell && !isArmed && currentCooldown <= 0;
+
+    public Card PublicSpell()
+    {
+        var copy = (Card)MemberwiseClone();
+        copy.currentCooldown = copy.cooldown = copy.maxCooldown = 0;
+        return copy;
+    }
 
     public bool isNamed;
     public bool isStudied;
     public int currentCooldown;
     public int maxCooldown;
     public int sleepTimer;
+    public int sleepTickPlayer;
+    public bool preserveArmorOnRevive;
     public bool hasAttackedThisTurn;
     public string classBuffEffect = "";
 
+    public Card() {}
     public Card(string name, CardType type, int value, int classId, int cost,
                 CardCategory cat = CardCategory.Unit, int index = -1, bool special = false)
     {
@@ -78,7 +90,6 @@ public class Card
         ownerId = -1;
         boardPosition = BoardPosition.None;
         armorPhysical = 0;
-        armorMagic = 0;
         attackType = AttackType.Physical;
         isNamed = (type != CardType.Number);
         isStudied = false;
@@ -103,6 +114,17 @@ public class Card
         if (!string.IsNullOrEmpty(abilityDescription))
             return $"{cardName}\n\n{abilityDescription}";
         return cardName;
+    }
+
+    // Signed armor: positive protection, negative vulnerability for one hit.
+    public int ReceiveHit(int power)
+    {
+        if (power <= 0) return 0;
+        int absorbed = System.Math.Min(power, System.Math.Max(0, armorPhysical));
+        int damage = power - absorbed + System.Math.Max(0, -armorPhysical) / 2;
+        armorPhysical = System.Math.Max(0, armorPhysical - absorbed);
+        health -= damage;
+        return damage;
     }
 
     public void ResetTurnFlags() => hasAttackedThisTurn = false;

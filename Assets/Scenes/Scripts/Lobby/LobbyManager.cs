@@ -1,467 +1,254 @@
-using UnityEngine;
-using UnityEngine.UI;
 using TMPro;
+using UnityEngine;
 using UnityEngine.SceneManagement;
+using UnityEngine.UI;
 
 public class LobbyManager : MonoBehaviour
 {
-    [Header("Role Buttons")]
-    public RoleButton player1Button;
-    public RoleButton player2Button;
-    
-    [Header("Class Buttons")]
-    public ClassButton[] classButtons;
-    
-    [Header("Ready Buttons")]
-    public Button readyButtonPlayer1;
-    public Button readyButtonPlayer2;
-    public TextMeshProUGUI readyStatusTextPlayer1;
-    public TextMeshProUGUI readyStatusTextPlayer2;
-    
-    [Header("UI Elements")]
-    public Button exitButton;
-    public TextMeshProUGUI phaseText;
-    public TextMeshProUGUI selectedClassesText;
-    public TextMeshProUGUI connectionInfoText;
-    public TextMeshProUGUI bannedClassesText; // можно оставить, но обновление закомментировано
+    [System.Serializable]
+    public class Side
+    {
+        public TMP_Text title, occupant;
+        public GameObject firstPlate, secondPlate;
+        public Button seat, ready;
+        public TMP_Text first, second;
+    }
 
-    private LobbyGameState gameState = new LobbyGameState();
-    private GameClient gameClient;
-    private int currentPlayerSlot = -1;
-    private string[] classNames;
+    [System.Serializable]
+    public class Choice
+    {
+        public ClassConfig config;
+        public Button button;
+    }
+
+    public Side[] players;
+    public Choice[] classes;
+    public TMP_Text phase;
+    public Button leave, send;
+    public TMP_InputField input;
+    public TMP_Text history;
+    ScrollRect scroll;
+    bool wasTyping;
+    static readonly Color Mint = new Color32(121, 241, 182, 255);
+    static readonly Color Coral = new Color32(255, 171, 175, 255);
+    static readonly Color[] Team = { new Color32(147, 205, 184, 255), new Color32(223, 152, 144, 255) };
+
+    GameClient client;
+    LobbyGameState state = new LobbyGameState();
+    int mine = -1;
+    bool leaving;
+
+    static readonly Color Ice = new Color32(210, 218, 196, 255);
+    static readonly Color Pearl = new Color32(241, 232, 210, 255);
+    static readonly Color Muted = new Color32(153, 182, 203, 255);
+    static readonly Color Slate = new Color32(69, 76, 86, 255);
+    static readonly Color Red = new Color32(133, 38, 58, 255);
+    static readonly Color Ocean = new Color32(26, 43, 39, 248);
+    static readonly Color Teal = new Color32(62, 97, 81, 255);
 
     void Start()
     {
-        gameClient = GameClient.Instance;
-        if (gameClient == null)
+        client = GameClient.Instance;
+        var viewport = (RectTransform)history.transform.parent;
+        viewport.gameObject.AddComponent<RectMask2D>();
+        scroll = viewport.gameObject.AddComponent<ScrollRect>();
+        scroll.viewport = viewport;
+        scroll.content = history.rectTransform;
+        scroll.horizontal = false;
+        scroll.movementType = ScrollRect.MovementType.Clamped;
+        scroll.scrollSensitivity = 30;
+        input.onSubmit.AddListener(_ => SendChat());
+        send.onClick.AddListener(SendChat);
+        RenderChat();
+        leave.onClick.AddListener(Leave);
+        for (int i = 0; i < players.Length; i++)
         {
-            Debug.LogError("GameClient not found!");
-            return;
+            int side = i;
+            players[i].seat.onClick.AddListener(() => ChangeSeat(side));
+            players[i].ready.onClick.AddListener(() => {
+                if (mine == side && !state.Locked) client.SendReady(!state.playerReady[side]);
+            });
         }
-
-        gameClient.OnMessageReceived += OnNetworkMessage;
-        gameClient.OnConnected += OnConnected;
-        gameClient.OnDisconnected += OnDisconnectedFromServer;
-
-        InitializeClassNames();
-        InitializeUI();
-        Debug.Log("LobbyManager запущен");
-    }
-
-    private void InitializeClassNames()
-    {
-        classNames = new string[]
+        foreach (var choice in classes)
         {
-            "Чародеи", "Воры Мэла", "Одиночество Анаэль", "Сад Авеля", "Кровавый закат", "Рыцари",
-            "Лесные", "Мертвые", "Огненные", "Морские", "Бродячие артисты", "Водные", "Художник",
-            "Алхимик", "Мутанты", "Светлые", "Темные", "Фехтовальщики", "Горные", "Маги",
-            "Дети леса", "Морозные", "Жрецы Исаи", "Клирики"
-        };
-    }
-
-    private void InitializeUI()
-    {
-        if (player1Button != null)
-            player1Button.Initialize(0, "player", OnRoleButtonClicked);
-        if (player2Button != null)
-            player2Button.Initialize(1, "player", OnRoleButtonClicked);
-
-        if (classButtons != null)
-        {
-            for (int i = 0; i < Mathf.Min(classButtons.Length, classNames.Length); i++)
-            {
-                if (classButtons[i] != null)
-                {
-                    classButtons[i].Initialize(i, classNames[i], OnClassButtonClicked);
-                }
-            }
+            var id = choice.config.classId;
+            var title = choice.config.className;
+            Caption(choice.button).text = title.Length > 15 ? title.Replace(" ", "\n") : title;
+            choice.button.onClick.AddListener(() => {
+                if (mine >= 0 && mine == state.Turn)
+                    client.SendClassAction(state.Banning ? "ban" : "pick", id, state.step);
+            });
         }
-
-        if (readyButtonPlayer1 != null)
-            readyButtonPlayer1.onClick.AddListener(() => OnReadyButtonClicked(0));
-        if (readyButtonPlayer2 != null)
-            readyButtonPlayer2.onClick.AddListener(() => OnReadyButtonClicked(1));
-
-        if (exitButton != null)
-            exitButton.onClick.AddListener(OnExitButtonClicked);
-
-        UpdateUI();
-    }
-
-    private void OnConnected(int playerId)
-    {
-        Debug.Log($"LobbyManager: подключен как игрок {playerId}");
-        UpdateConnectionInfo();
-    }
-
-    private void OnRoleButtonClicked(int slotId, string role)
-    {
-        if (gameClient == null || !gameClient.IsConnected) return;
-        if (IsPlayerExists(slotId) && currentPlayerSlot != slotId) return;
-
-        gameClient.SendChangeRole("player", slotId);
-        Debug.Log($"LobbyManager: попытка занять слот {slotId}");
-    }
-
-    private void OnClassButtonClicked(int classId)
-    {
-        if (gameClient == null || !gameClient.IsConnected) return;
-        if (!CanInteractWithClasses()) return;
-
-        string actionType = GetCurrentClassAction();
-        if (string.IsNullOrEmpty(actionType)) return;
-
-        int slotIndex = GetClassSelectionSlotIndex();
-        gameClient.SendClassAction(actionType, classId, slotIndex);
-        Debug.Log($"LobbyManager: отправлен выбор класса {classId}, действие {actionType}, слот {slotIndex}");
-    }
-
-    private void OnReadyButtonClicked(int playerSlot)
-    {
-        Debug.Log($"LobbyManager: нажата готовность для слота {playerSlot}");
-        if (gameClient == null || !gameClient.IsConnected) return;
-        if (currentPlayerSlot != playerSlot) return;
-
-        bool isPlayerReady = IsPlayerReady(playerSlot);
-        bool bothPlayersReady = IsBothPlayersReady();
-        if (bothPlayersReady && isPlayerReady) return;
-
-        bool newReadyState = !isPlayerReady;
-        gameClient.SendReady(newReadyState);
-        Debug.Log($"LobbyManager: отправлен Ready = {newReadyState}");
-    }
-
-    private void OnExitButtonClicked()
-    {
-        if (gameClient != null) gameClient.Disconnect();
-        if (GameServer.Instance != null) GameServer.Instance.StopServer();
-        SceneManager.LoadScene("MainMenu");
-    }
-
-    private void OnNetworkMessage(NetworkMessage message)
-    {
-        Debug.Log($"LobbyManager: получено сообщение типа {message.type}");
-        switch (message.type)
+        if (client != null)
         {
-            case "LobbyState":
-                HandleLobbyState(message);
-                break;
-            case "StartGame":
-                HandleStartGame(message);
-                break;
-            case "PlayerDisconnected":
-                UpdateUI();
-                break;
-            default:
-                Debug.LogWarning($"LobbyManager: неизвестный тип {message.type}");
-                break;
+            client.OnMessageReceived += Receive;
+            client.OnDisconnected += Leave;
+            client.OnConnectionFailed += Failed;
+            if (client.LatestLobbyState != null) Receive(client.LatestLobbyState);
+        }
+        Refresh();
+    }
+
+    static TMP_Text Caption(Button button) => button.GetComponentInChildren<TMP_Text>(true);
+
+    void ChangeSeat(int side)
+    {
+        if (!client || !client.IsConnected) return;
+        int target = side == mine ? -1 : side;
+        client.SendChangeRole(target < 0 ? "" : "player", target);
+    }
+
+    void Receive(NetworkMessage message)
+    {
+        if (leaving) return;
+        if (message.type == "Chat") RenderChat();
+        else if (message.type == "LobbyState")
+        {
+            var snapshot = JsonUtility.FromJson<LobbyStateMessage>(message.data);
+            state = snapshot.gameState;
+            mine = snapshot.currentPlayerSlot;
+            Refresh();
+        }
+        else if (message.type == "StartGame")
+        {
+            leaving = true;
+            var start = JsonUtility.FromJson<StartGameMessage>(message.data);
+            GameDataManager.Instance.SetNetworkGameData(start.playerClasses,
+                start.opponentClasses, start.playerNumber == 0);
+            SceneFade.Go("GameScene");
         }
     }
 
-    private void HandleLobbyState(NetworkMessage message)
+    void Refresh()
     {
-        var stateData = JsonUtility.FromJson<LobbyStateMessage>(message.data);
-        gameState = stateData.gameState;
-        currentPlayerSlot = stateData.currentPlayerSlot;
-        Debug.Log($"LobbyManager: обновлено состояние лобби, текущий слот {currentPlayerSlot}");
-        UpdateUI();
-    }
-
-    private void HandleStartGame(NetworkMessage message)
-    {
-        var startData = JsonUtility.FromJson<StartGameMessage>(message.data);
-        Debug.Log($"LobbyManager: получен StartGame, playerNumber={startData.playerNumber}");
-        if (GameDataManager.Instance != null)
+        bool connected = client && client.IsConnected && client.LatestLobbyState != null;
+        phase.text = connected ? Instruction() : client ? "Подключение..." : "Выберите место";
+        phase.color = state.Banning ? Coral : Ice;
+        input.interactable = send.interactable = connected;
+        for (int i = 0; i < players.Length; i++)
         {
-            GameDataManager.Instance.SetNetworkGameData(
-                startData.playerClasses,
-                startData.opponentClasses,
-                startData.playerNumber == 0
-            );
+            var side = players[i];
+            bool occupied = state.playerExists[i], local = mine == i;
+            bool ready = state.playerReady[i];
+            side.title.text = state.Locked ? (local ? "Вы" : "Соперник") :
+                i == 0 ? "Первый игрок" : "Второй игрок";
+            side.title.color = Team[i];
+            side.occupant.gameObject.SetActive(!state.Locked);
+            side.occupant.text = !occupied ? "Свободно" : local ? "Ваше место" : "Занято";
+            side.occupant.color = !occupied ? Mint : local ? Team[i] : Coral;
+            side.seat.gameObject.SetActive(!state.Locked);
+            side.seat.interactable = connected && !state.Locked && (!occupied || local);
+            Caption(side.seat).text = local ? "Освободить место" :
+                occupied ? "Соперник" : mine < 0 ? "Занять место" : "Перейти сюда";
+            side.seat.image.color = !occupied ? new Color32(17, 101, 72, 255) :
+                local ? new Color32(40, 78, 71, 255) : new Color32(123, 53, 65, 255);
+            side.ready.gameObject.SetActive(occupied && !state.Locked);
+            side.ready.interactable = local && !state.Locked;
+            side.ready.image.color = ready ? new Color32(17, 107, 75, 255) :
+                local ? new Color32(94, 47, 49, 255) : Slate;
+            Caption(side.ready).text = local ? (ready ? "Отменить готовность" : "Готов") :
+                (ready ? "Готов" : "Не готов");
+            side.firstPlate.SetActive(state.Locked);
+            side.secondPlate.SetActive(state.Locked);
+            side.first.gameObject.SetActive(state.Locked);
+            side.second.gameObject.SetActive(state.Locked);
+            var picks = state.Picks(i);
+            SetPick(side.first, picks[0], "Первый класс", Team[i]);
+            SetPick(side.second, picks[1], "Второй класс", Team[i]);
         }
-        SceneManager.LoadScene("GameScene");
-    }
-
-    private void OnDisconnectedFromServer()
-    {
-        Debug.Log("LobbyManager: отключено от сервера, возврат в меню");
-        SceneManager.LoadScene("MainMenu");
-    }
-
-    private void UpdateUI()
-    {
-        UpdateRoleButtons();
-        UpdateClassButtons();
-        UpdateReadyButtons();
-        UpdatePhaseText();
-        UpdateSelectedClasses();
-        // UpdateBannedClasses(); // закомментировано
-        UpdateConnectionInfo();
-    }
-
-    private void UpdateRoleButtons()
-    {
-        if (player1Button != null)
+        foreach (var choice in classes)
         {
-            bool isOccupied = gameState.playerExists[0];
-            bool isCurrent = currentPlayerSlot == 0;
-            player1Button.UpdateState(isOccupied, isCurrent, !isOccupied || isCurrent);
-        }
-
-        if (player2Button != null)
-        {
-            bool isOccupied = gameState.playerExists[1];
-            bool isCurrent = currentPlayerSlot == 1;
-            player2Button.UpdateState(isOccupied, isCurrent, !isOccupied || isCurrent);
+            var b = choice.button;
+            int id = choice.config.classId;
+            bool banned = state.Banned(id), picked = state.Taken(id);
+            b.interactable = mine >= 0 && mine == state.Turn && !banned && !picked;
+            b.image.color = Color.white;
+            Caption(b).color = !state.Locked ? new Color32(192,186,172,255) : banned ? new Color32(255, 207, 211, 255) :
+                picked ? new Color32(202, 206, 214, 255) : Pearl;
+            var colors = b.colors;
+            colors.normalColor = colors.disabledColor = !state.Locked ? new Color32(41,43,43,255) : banned ? Red : picked ? Slate : Ocean;
+            colors.highlightedColor = colors.selectedColor = state.Banning ?
+                new Color32(104, 49, 74, 255) : Teal;
+            b.colors = colors;
         }
     }
 
-    private void UpdateClassButtons()
+    static void SetPick(TMP_Text label, int id, string empty, Color team)
     {
-        if (classButtons == null) return;
+        label.text = id < 0 ? empty : CardLibrary.Instance.GetClassConfig(id).className;
+        label.color = id < 0 ? Muted : team;
+    }
 
-        bool canInteract = CanInteractWithClasses();
-        
-        foreach (ClassButton button in classButtons)
+    string Instruction()
+    {
+        if (mine < 0) return "Выберите место";
+        if (!state.Locked)
         {
-            if (button == null) continue;
-
-            bool isSelected = IsClassSelected(button.ClassId);
-            // bool isBanned = IsClassBanned(button.ClassId); // закомментировано
-            bool isAvailable = canInteract && !isSelected; // && !isBanned;
-
-            button.UpdateState(false, isSelected, isAvailable);
+            if (!state.playerReady[mine]) return "Подтвердите готовность";
+            return state.Seated ? "Ожидаем готовности соперника" : "Ожидаем второго участника";
         }
+        if (state.Complete) return "Начинаем игру";
+        if (state.Turn != mine) return state.Banning ? "Соперник запрещает класс" : "Соперник выбирает класс";
+        return state.Banning ? "Запретите класс" : "Выберите класс";
     }
 
-    private void UpdateReadyButtons()
+    void SendChat()
     {
-        // Игрок 1
-        if (readyButtonPlayer1 != null)
+        if (leaving || !client || !client.IsConnected || Input.GetKeyDown(KeyCode.Escape)) return;
+        var text = input.text.Trim();
+        if (text.Length == 0) return;
+        client.SendMessage(new NetworkMessage { type = "Chat", data = text });
+        input.SetTextWithoutNotify("");
+        input.Select();
+        input.ActivateInputField();
+    }
+
+    void RenderChat()
+    {
+        if (!client) return;
+        var lines = new System.Text.StringBuilder();
+        foreach (var msg in client.ChatHistory)
         {
-            bool isOccupied = gameState.playerExists[0];
-            bool isReady = IsPlayerReady(0);
-            bool isCurrentPlayer = currentPlayerSlot == 0;
-            bool bothPlayersReady = IsBothPlayersReady();
-            
-            readyButtonPlayer1.gameObject.SetActive(isOccupied);
-            
-            if (isOccupied)
-            {
-                bool canInteract = isCurrentPlayer && (!bothPlayersReady || !isReady);
-                readyButtonPlayer1.interactable = canInteract;
-                
-                TextMeshProUGUI buttonText = readyButtonPlayer1.GetComponentInChildren<TextMeshProUGUI>();
-                if (buttonText != null)
-                    buttonText.text = isReady ? "Отменить" : "Готов";
-            }
+            if (lines.Length > 0) lines.AppendLine();
+            lines.Append(msg.sender == client.PlayerId ? "Вы: " : "Соперник: ").Append(msg.text);
         }
-        
-        if (readyStatusTextPlayer1 != null)
+        history.richText = false;
+        history.text = lines.ToString();
+        history.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical,
+            Mathf.Max(scroll.viewport.rect.height, history.preferredHeight + 4));
+        Canvas.ForceUpdateCanvases();
+        scroll.StopMovement();
+        scroll.verticalNormalizedPosition = 0f;
+    }
+
+    void Failed(string reason) => Leave();
+
+    void Leave()
+    {
+        if (leaving) return;
+        leaving = true;
+        if (client) client.Disconnect();
+
+        SceneFade.Go("MainMenu");
+    }
+
+    void Update()
+    {
+        if (Input.GetKeyDown(KeyCode.Escape))
         {
-            if (gameState.playerExists[0])
-            {
-                bool isReady = IsPlayerReady(0);
-                readyStatusTextPlayer1.text = isReady ? "Готов" : "Не готов";
-                readyStatusTextPlayer1.color = isReady ? Color.green : Color.red;
-            }
-            else
-            {
-                readyStatusTextPlayer1.text = "Нет игрока";
-                readyStatusTextPlayer1.color = Color.gray;
-            }
+            if (wasTyping || input.isFocused) input.DeactivateInputField();
+            else Leave();
         }
-        
-        // Игрок 2
-        if (readyButtonPlayer2 != null)
-        {
-            bool isOccupied = gameState.playerExists[1];
-            bool isReady = IsPlayerReady(1);
-            bool isCurrentPlayer = currentPlayerSlot == 1;
-            bool bothPlayersReady = IsBothPlayersReady();
-            
-            readyButtonPlayer2.gameObject.SetActive(isOccupied);
-            
-            if (isOccupied)
-            {
-                bool canInteract = isCurrentPlayer && (!bothPlayersReady || !isReady);
-                readyButtonPlayer2.interactable = canInteract;
-                
-                TextMeshProUGUI buttonText = readyButtonPlayer2.GetComponentInChildren<TextMeshProUGUI>();
-                if (buttonText != null)
-                    buttonText.text = isReady ? "Отменить" : "Готов";
-            }
-        }
-        
-        if (readyStatusTextPlayer2 != null)
-        {
-            if (gameState.playerExists[1])
-            {
-                bool isReady = IsPlayerReady(1);
-                readyStatusTextPlayer2.text = isReady ? "Готов" : "Не готов";
-                readyStatusTextPlayer2.color = isReady ? Color.green : Color.red;
-            }
-            else
-            {
-                readyStatusTextPlayer2.text = "Нет игрока";
-                readyStatusTextPlayer2.color = Color.gray;
-            }
-        }
-    }
-
-    private void UpdatePhaseText()
-    {
-        if (phaseText == null) return;
-
-        // Фазы с ban удалены
-        string phaseDisplay = gameState.classSelectionPhase switch
-        {
-            "pick1_player1" => "Игрок 1 выбирает 1 класс",
-            "pick1_player2" => "Игрок 2 выбирает 1 класс",
-            "pick2_player1" => "Игрок 1 выбирает 2 класс",
-            "pick2_player2" => "Игрок 2 выбирает 2 класс",
-            "completed" => "Все классы выбраны! Запуск игры...",
-            _ => "Ожидание готовности игроков"
-        };
-        
-        phaseText.text = phaseDisplay;
-    }
-
-    private void UpdateSelectedClasses()
-    {
-        if (selectedClassesText == null) return;
-
-        string player1Classes = GetClassNames(gameState.player0Classes);
-        string player2Classes = GetClassNames(gameState.player1Classes);
-        
-        selectedClassesText.text = $"Игрок 1: {player1Classes}\nИгрок 2: {player2Classes}";
-    }
-
-    /*
-    private void UpdateBannedClasses()
-    {
-        if (bannedClassesText != null)
-        {
-            string bannedText = "Запрещенные классы: ";
-            bool hasBanned = false;
-            for (int i = 0; i < gameState.bannedClasses.Length; i++)
-            {
-                if (gameState.bannedClasses[i] != -1)
-                {
-                    if (hasBanned) bannedText += ", ";
-                    bannedText += classNames[gameState.bannedClasses[i]];
-                    hasBanned = true;
-                }
-            }
-            if (!hasBanned) bannedText += "нет";
-            bannedClassesText.text = bannedText;
-        }
-    }
-    */
-
-    private string GetClassNames(int[] classIds)
-    {
-        if (classIds == null || classNames == null) return "не выбраны";
-        string result = "";
-        bool first = true;
-        for (int i = 0; i < classIds.Length; i++)
-        {
-            if (classIds[i] != -1 && classIds[i] < classNames.Length)
-            {
-                if (!first) result += ", ";
-                result += classNames[classIds[i]];
-                first = false;
-            }
-        }
-        return string.IsNullOrEmpty(result) ? "не выбраны" : result;
-    }
-
-    private void UpdateConnectionInfo()
-    {
-        if (connectionInfoText == null) return;
-
-        if (gameClient == null || !gameClient.IsConnected)
-        {
-            connectionInfoText.text = "Не подключено";
-            connectionInfoText.color = Color.red;
-        }
-        else
-        {
-            int connectedPlayers = (gameState.playerExists[0] ? 1 : 0) + (gameState.playerExists[1] ? 1 : 0);
-            connectionInfoText.text = $"Подключено ({connectedPlayers}/2)";
-            connectionInfoText.color = Color.green;
-        }
-    }
-
-    private bool IsPlayerExists(int slotId)
-    {
-        return slotId >= 0 && slotId < 2 && gameState.playerExists[slotId];
-    }
-
-    private bool IsPlayerReady(int slotId)
-    {
-        return slotId >= 0 && slotId < 2 && gameState.playerReady[slotId];
-    }
-
-    private bool IsBothPlayersReady()
-    {
-        return IsPlayerReady(0) && IsPlayerReady(1);
-    }
-
-    private bool CanInteractWithClasses()
-    {
-        if (currentPlayerSlot == -1) return false;
-        if (!IsPlayerExists(currentPlayerSlot)) return false;
-        
-        string currentPhase = gameState.classSelectionPhase;
-        
-        // Разрешены только фазы pick
-        return (currentPhase == "pick1_player1" && currentPlayerSlot == 0) ||
-               (currentPhase == "pick1_player2" && currentPlayerSlot == 1) ||
-               (currentPhase == "pick2_player1" && currentPlayerSlot == 0) ||
-               (currentPhase == "pick2_player2" && currentPlayerSlot == 1);
-    }
-
-    private string GetCurrentClassAction()
-    {
-        string phase = gameState.classSelectionPhase;
-        if (phase.StartsWith("pick")) return "pick";
-        return "";
-    }
-
-    private int GetClassSelectionSlotIndex()
-    {
-        string phase = gameState.classSelectionPhase;
-        if (phase == "pick1_player1" || phase == "pick1_player2") return 0;
-        if (phase == "pick2_player1" || phase == "pick2_player2") return 1;
-        return 0;
-    }
-
-    /*
-    private bool IsClassBanned(int classId)
-    {
-        foreach (int bannedClass in gameState.bannedClasses)
-            if (bannedClass == classId) return true;
-        return false;
-    }
-    */
-
-    private bool IsClassSelected(int classId)
-    {
-        foreach (int playerClass in gameState.player0Classes)
-            if (playerClass == classId) return true;
-        foreach (int playerClass in gameState.player1Classes)
-            if (playerClass == classId) return true;
-        return false;
+        wasTyping = input.isFocused;
     }
 
     void OnDestroy()
     {
-        if (gameClient != null)
-        {
-            gameClient.OnMessageReceived -= OnNetworkMessage;
-            gameClient.OnConnected -= OnConnected;
-            gameClient.OnDisconnected -= OnDisconnectedFromServer;
-        }
+        if (!client) return;
+        client.OnMessageReceived -= Receive;
+        client.OnDisconnected -= Leave;
+        client.OnConnectionFailed -= Failed;
     }
 }
+
+

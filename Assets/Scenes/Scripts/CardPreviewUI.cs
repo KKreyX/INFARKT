@@ -41,21 +41,84 @@ public class CardPreviewUI : MonoBehaviour
             var rt = currentPreview.GetComponent<RectTransform>();
             if (rt != null)
             {
-                rt.anchoredPosition = panel != null ? new Vector2(-110f, 0f) : Vector2.zero;
+                rt.anchoredPosition = panel != null ? new Vector2(-209f, 12f) : Vector2.zero;
                 rt.localRotation = Quaternion.identity;
-                rt.localScale = Vector3.one * (panel != null ? 1.05f : previewScale);
+                rt.localScale = Vector3.one * (panel != null ? 1.44f : previewScale);
             }
         }
         Hide();
     }
 
-    public void Show(Card card)
+    private CardView inspected;
+    private Button castButton;
+    private Card offeredSpell;
+    private bool fromHand;
+
+    public void OfferSpell(Card card, bool hand)
+    {
+        if (!panel) return;
+        if (!castButton) castButton = MatchUI.Action(panel, "Применить", -209, -192, Cast);
+        offeredSpell = card;
+        fromHand = hand;
+        castButton.gameObject.SetActive(true);
+        RefreshSpell();
+    }
+
+    public void RefreshSpell()
+    {
+        if (offeredSpell == null) return;
+        var board = BoardManager.Instance;
+        var state = board.State;
+        var player = state.GetPlayer(board.LocalPlayerId);
+        var cards = fromHand ? player.hand : offeredSpell.isArcane ? player.arcanum : player.etherBook;
+        var card = cards.Find(c => c.cardId == currentCardId);
+        if (card == null || state.Winner != 0) { Hide(); return; }
+        offeredSpell = card;
+        bool turn = state.currentPlayerId == board.LocalPlayerId;
+        bool affordable = player.actionPoints >= card.actionPointCost;
+        castButton.interactable = turn && affordable && card.ReadyToCast;
+        var caption = castButton.GetComponentInChildren<TMP_Text>();
+        caption.fontSize = 21;
+        caption.text = card.isArmed ? "Ожидает условия" : card.currentCooldown > 0 ?
+            $"Перезарядка · {card.currentCooldown}" : !turn ? "Ход соперника" :
+            !affordable ? "Не хватает ОД" : $"Применить · {card.actionPointCost} ОД";
+    }
+
+    private void Cast()
+    {
+        if (offeredSpell == null || !castButton.interactable || !GameClient.Instance) return;
+        GameClient.Instance.SendGameAction(new GameActionMessage
+        {
+            actionType = fromHand ? "CastFromHand" : "Recast",
+            cardId = offeredSpell.cardId
+        });
+        if (fromHand) BoardManager.Instance.CancelPendingPlacement();
+        Hide();
+    }
+    private int inspectedOwner;
+
+    public void RefreshInspectedCard()
+    {
+        if (inspected && inspected.GetCurrentCard()?.cardId == currentCardId)
+            Show(inspected.GetCurrentCard(), inspectedOwner, inspected);
+    }
+
+    public void Show(Card card, int owner = 0, CardView source = null)
     {
         if (card == null) { Hide(); return; }
         if (currentPreview == null) return;
 
         bool changedCard = !currentPreview.gameObject.activeSelf || currentCardId != card.cardId;
+        offeredSpell = null;
+        if (castButton) castButton.gameObject.SetActive(false);
 
+        if (inspected && inspected != source) inspected.Inspect(null);
+        inspected = source;
+        inspectedOwner = owner;
+        Color? tint = owner == 0 ? (Color?)null :
+            owner == BoardManager.Instance.LocalPlayerId ? CardView.Friendly : CardView.Hostile;
+        if (source) source.Inspect(tint);
+        currentPreview.Inspect(tint);
         currentCardId = card.cardId;
         currentPreview.DisplayCard(card);
         currentPreview.gameObject.SetActive(true);
@@ -69,7 +132,7 @@ public class CardPreviewUI : MonoBehaviour
             else
             {
                 panel.gameObject.SetActive(true);
-                titleText.text = card.cardName;
+                titleText.text = string.IsNullOrWhiteSpace(card.cardName) ? card.className : card.cardName;
                 descriptionText.text = GetDescription(card);
                 var viewport = descriptionScroll.viewport;
                 float height = descriptionText.GetPreferredValues(descriptionText.text, viewport.rect.width, 0f).y;
@@ -83,25 +146,31 @@ public class CardPreviewUI : MonoBehaviour
             }
         }
 
-        if (previewCanvasGroup != null) previewCanvasGroup.alpha = 1f;
+        if (previewCanvasGroup != null)
+        {
+            previewCanvasGroup.alpha = 1f;
+            previewCanvasGroup.blocksRaycasts = true;
+            previewCanvasGroup.interactable = true;
+        }
     }
 
     private void BuildDescriptionPanel()
     {
-        panel = CreateRect("Card Details", previewContainer, new Vector2(408f, 266f), new Vector2(108f, 0f));
+        panel = CreateRect("Card Details", previewContainer, new Vector2(706f, 536f), new Vector2(-11f, 0f));
         var background = panel.gameObject.AddComponent<Image>();
         background.sprite = descriptionBackground;
+        background.color = new Color32(16, 29, 32, 255);
         background.raycastTarget = false;
 
-        var title = CreateRect("Name", panel, new Vector2(188f, 42f), new Vector2(84f, 105f));
-        titleText = CreateText(title, 19f);
+        var title = CreateRect("Name", panel, new Vector2(374f, 58f), new Vector2(124f, 218f));
+        titleText = CreateText(title, 26f);
         titleText.alignment = TextAlignmentOptions.Center;
         titleText.fontStyle = FontStyles.Bold | FontStyles.Italic | FontStyles.Underline;
         titleText.enableAutoSizing = true;
         titleText.fontSizeMin = 12f;
-        titleText.fontSizeMax = 19f;
+        titleText.fontSizeMax = 26f;
 
-        var viewport = CreateRect("Description viewport", panel, new Vector2(174f, 190f), new Vector2(77f, -11f));
+        var viewport = CreateRect("Description viewport", panel, new Vector2(374f, 422f), new Vector2(124f, -30f));
         viewport.gameObject.AddComponent<Image>().color = Color.clear;
         viewport.GetComponent<CanvasRenderer>().cullTransparentMesh = false;
         viewport.gameObject.AddComponent<RectMask2D>();
@@ -111,12 +180,12 @@ public class CardPreviewUI : MonoBehaviour
         content.anchorMax = Vector2.one;
         content.pivot = new Vector2(0.5f, 1f);
         content.anchoredPosition = Vector2.zero;
-        descriptionText = CreateText(content, 15f);
+        descriptionText = CreateText(content, 21f);
 
-        var track = CreateRect("Scroll track", panel, new Vector2(8f, 190f), new Vector2(180f, -11f));
+        var track = CreateRect("Scroll track", panel, new Vector2(15f, 422f), new Vector2(330f, -30f));
         var trackImage = track.gameObject.AddComponent<Image>();
         trackImage.sprite = scrollbarTrack;
-        trackImage.color = new Color(1f, 1f, 1f, 0.28f);
+        trackImage.color = new Color(1f, 1f, 1f, 0.78f);
         var slidingArea = CreateRect("Sliding area", track, Vector2.zero, Vector2.zero);
         slidingArea.anchorMin = Vector2.zero;
         slidingArea.anchorMax = Vector2.one;
@@ -134,7 +203,7 @@ public class CardPreviewUI : MonoBehaviour
         descriptionScroll.horizontal = false;
         descriptionScroll.movementType = ScrollRect.MovementType.Clamped;
         descriptionScroll.verticalScrollbar = scrollbar;
-        descriptionScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+        descriptionScroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.Permanent;
         descriptionScroll.scrollSensitivity = 26f;
     }
 
@@ -162,20 +231,27 @@ public class CardPreviewUI : MonoBehaviour
     private static string GetDescription(Card card)
     {
         string active = "";
-        string passive = "";
+        string passive = card.passiveDescription;
         if (card.category == CardCategory.Spell)
         {
             active = JoinEffect(card.spellEffectName, card.spellEffectDescription);
+            if (string.IsNullOrWhiteSpace(active)) active = card.abilityDescription;
+            string kind = card.isArcane ? "Аркана" : "Заклинание";
+            string details = $"<b><color=#8CDECF>{kind}</color></b>   {card.actionPointCost} ОД";
+            if (card.cooldown > 0) details += $"\nПерезарядка в ходах — {card.cooldown}";
             if (card.hasArcaneAlternative)
                 active += "\n\n" + JoinEffect(card.arcaneEffectName, card.arcaneEffectDescription);
+            return details + "\n\n" + active;
         }
         else if (card.abilityType == AbilityType.Passive)
             passive = JoinEffect(card.specialAbilityName, card.abilityDescription);
         else
             active = JoinEffect(card.specialAbilityName, card.abilityDescription);
 
-        return $"<b><color=#30AAC5>Активный</color> эффект:</b>\n{active}\n\n" +
-               $"<b><color=#77B45E>Пассивный</color> эффект:</b>\n{passive}";
+        if (string.IsNullOrWhiteSpace(active)) active = "—";
+        if (string.IsNullOrWhiteSpace(passive)) passive = "—";
+        return $"<b><color=#8CDECF>Активный</color> эффект:</b>\n{active}\n\n" +
+               $"<b><color=#C1D498>Пассивный</color> эффект:</b>\n{passive}";
     }
 
     private static string JoinEffect(string title, string description) =>
@@ -188,7 +264,11 @@ public class CardPreviewUI : MonoBehaviour
 
     public void Hide()
     {
+        offeredSpell = null;
+        if (castButton) castButton.gameObject.SetActive(false);
         if (currentPreview != null) currentPreview.gameObject.SetActive(false);
+        if (inspected) inspected.Inspect(null);
+        inspected = null;
         currentCardId = "";
         if (panel != null) panel.gameObject.SetActive(false);
         if (descriptionText != null) descriptionText.text = "";

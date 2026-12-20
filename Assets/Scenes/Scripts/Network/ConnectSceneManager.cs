@@ -121,7 +121,7 @@ public class ConnectSceneManager : MonoBehaviour
             gameClient.Disconnect();
         }
 
-        SceneManager.LoadScene("MainMenu");
+        SceneFade.Go("MainMenu");
     }
 
     private void SetUIInteractable(bool interactable)
@@ -171,7 +171,7 @@ public class ConnectSceneManager : MonoBehaviour
     private IEnumerator LoadLobbyAfterDelay()
     {
         yield return new WaitForSeconds(0.5f);
-        SceneManager.LoadScene("LobbyScene");
+        SceneFade.Go("LobbyScene");
     }
 
     private void Update()

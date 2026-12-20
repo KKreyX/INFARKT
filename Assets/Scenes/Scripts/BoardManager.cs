@@ -48,7 +48,7 @@ public class BoardManager : MonoBehaviour
     [SerializeField] private SacrificeConfirmationUI sacrificeUI;
 
     [Header("Card Actions")]
-    [SerializeField] private Sprite cardSelectionSprite;
+
     [SerializeField] private Sprite combatPopupBackground;
     [SerializeField] private Sprite attackIcon;
     [SerializeField] private Sprite moveIcon;
@@ -71,8 +71,7 @@ public class BoardManager : MonoBehaviour
     private SacrificeController sacrificeController;
 
     private int lastCardHitSequence;
-    private CardView raisedCard;
-    private Coroutine liftAnimation;
+    private CardView highlightedCard;
     private Coroutine attackAnimation;
     private CardView lungingCard;
     private CardView defeatedTarget;
@@ -104,10 +103,78 @@ public class BoardManager : MonoBehaviour
         StartDefaultMode();
     }
 
+    private Button skillButton;
+    private TMPro.TextMeshProUGUI skillHint;
+    private bool moveOnNextSelection;
+
+    private void HandleCombatKeys()
+    {
+        bool move = Input.GetKeyDown(KeyCode.Z);
+        bool attack = Input.GetKeyDown(KeyCode.X);
+        bool skill = Input.GetKeyDown(KeyCode.C);
+        if (!move && !attack && !skill) return;
+        if (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+            Input.GetKey(KeyCode.LeftAlt) || Input.GetKey(KeyCode.RightAlt)) return;
+
+        var focused = UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject;
+        if (focused && (focused.GetComponentInParent<TMPro.TMP_InputField>() ||
+                        focused.GetComponentInParent<InputField>())) return;
+        if (moveAnimation != null || attackAnimation != null || IsPlacementMode() ||
+            (!IsAttackMode() && !IsMoveMode()) || !attackController.CanActivate()) return;
+
+        if (!combatPopup || !combatPopup.gameObject.activeInHierarchy)
+        {
+            if (move || attack) moveOnNextSelection = move;
+            return;
+        }
+
+        if (skill)
+        {
+            if (skillButton.IsInteractable()) skillButton.onClick.Invoke();
+            else ShowUnavailableSkill();
+            return;
+        }
+        ChoosePopupAction(move);
+    }
+
+    private void ShowUnavailableSkill()
+    {
+        if (!skillHint)
+        {
+            var label = new GameObject("Skill hint", typeof(RectTransform), typeof(TMPro.TextMeshProUGUI));
+            label.layer = combatPopup.gameObject.layer;
+            skillHint = label.GetComponent<TMPro.TextMeshProUGUI>();
+            var rect = skillHint.rectTransform;
+            rect.SetParent(combatPopup, false);
+            rect.sizeDelta = new Vector2(158f, 44f);
+            rect.anchoredPosition = new Vector2(-105f, 0f);
+            if (cardPreviewUI && cardPreviewUI.MoveLabelFont)
+                skillHint.font = cardPreviewUI.MoveLabelFont;
+            skillHint.raycastTarget = false;
+            skillHint.fontSize = 17f;
+            skillHint.alignment = TMPro.TextAlignmentOptions.Center;
+            skillHint.text = "<mark=#051420EE> Навык недоступен </mark>";
+        }
+        skillHint.gameObject.SetActive(true);
+        CancelInvoke(nameof(HideSkillHint));
+        Invoke(nameof(HideSkillHint), 1.5f);
+    }
+
+    private void HideSkillHint()
+    {
+        if (skillHint) skillHint.gameObject.SetActive(false);
+    }
+
     void Update()
     {
+        if (GameClient.Instance && GameClient.Instance.Paused) return;
+        if (GameManager.Instance && (GameManager.Instance.HistoryOpen || GameManager.Instance.MenuOpen)) return;
+        if ((State?.Winner ?? 0) != 0 || (eternalSleepUI && eternalSleepUI.IsOpen)) return;
+        HandleCombatKeys();
         if (Input.GetKeyDown(KeyCode.Escape))
         {
+            cardPreviewUI?.Hide();
+            if (pendingRevivalCard != null) CancelPendingPlacement();
             if (playerHand != null && playerHand.HasSelectedCard()) playerHand.CancelSelection();
             if (currentMode != null) currentMode.ClearSelection();
             HideCombatPopup();
@@ -195,10 +262,10 @@ public class BoardManager : MonoBehaviour
 
     public void ClearHighlights()
     {
-        ResetRaisedCard();
+        ClearCombatGlow();
         foreach (var view in slotViews)
         {
-            view.SetSelection(false);
+
             view.SetHighlightMode(false);
         }
     }
@@ -207,20 +274,15 @@ public class BoardManager : MonoBehaviour
     {
         var slot = GetSlotView(localPlayerId, pos);
         if (slot == null) return;
-        RaiseCard(slot);
-
-        if (cardSelectionSprite != null)
-            slot.SetSelection(true, cardSelectionSprite);
-        else
-            slot.SetHighlightMode(true, fallbackColor);
+        HighlightCombatCard(slot);
     }
 
     public void HighlightAttackingCard(BoardPosition pos)
     {
         var slot = GetSlotView(localPlayerId, pos);
         if (slot == null) return;
-        slot.SetHighlightMode(true, attackHighlightColor, true);
-        RaiseCard(slot);
+
+        HighlightCombatCard(slot);
     }
 
     public void SetAttackTargetHover(BoardSlotView slot, bool hovered)
@@ -229,45 +291,28 @@ public class BoardManager : MonoBehaviour
             slot.SetHighlightMode(true, hovered ? new Color(1f, 0.45f, 0.35f) : attackHighlightColor, hovered);
     }
 
-    private void RaiseCard(BoardSlotView slot)
+    private void HighlightCombatCard(BoardSlotView slot)
     {
         var card = slot.GetComponentInChildren<CardView>();
-        if (card == null || card == raisedCard || card == lungingCard ||
+        if (card == null || card == highlightedCard || card == lungingCard ||
             card == defeatedTarget || animatedCards.Contains(card)) return;
 
-        ResetRaisedCard();
-        raisedCard = card;
-        liftAnimation = StartCoroutine(LiftCard(card.transform));
+        ClearCombatGlow();
+        highlightedCard = card;
+        card.SetActionGlow(CardView.Friendly);
     }
 
-    private static System.Collections.IEnumerator LiftCard(Transform card)
+    private void ClearCombatGlow()
     {
-        Vector3 start = card.localPosition;
-        Vector3 raised = Vector3.up * 16f;
-        const float duration = 0.12f;
-        for (float elapsed = 0f; elapsed < duration; elapsed += Time.unscaledDeltaTime)
-        {
-            if (card == null) yield break;
-            card.localPosition = Vector3.Lerp(start, raised, Mathf.SmoothStep(0f, 1f, elapsed / duration));
-            yield return null;
-        }
-        if (card != null) card.localPosition = raised;
-    }
-
-    private void ResetRaisedCard()
-    {
-        if (liftAnimation != null) StopCoroutine(liftAnimation);
-        liftAnimation = null;
-        if (raisedCard != null && raisedCard != lungingCard)
-            raisedCard.transform.localPosition = Vector3.zero;
-        raisedCard = null;
+        if (highlightedCard != null) highlightedCard.SetActionGlow(null);
+        highlightedCard = null;
     }
 
     private void ShowImpact(ServerGameState.CardHit hit)
     {
-        GetSlotView(hit.targetOwner, hit.targetPosition)?.PlayHit(hit.damage);
+        GetSlotView(hit.targetOwner, hit.targetPosition)?.PlayHit(hit.damage, hit.absorbed);
         if (hit.counterDamage >= 0)
-            GetSlotView(hit.attackerOwner, hit.attackerPosition)?.PlayHit(hit.counterDamage);
+            GetSlotView(hit.attackerOwner, hit.attackerPosition)?.PlayHit(hit.counterDamage, hit.counterAbsorbed);
     }
 
     private System.Collections.IEnumerator PlayAttack(BoardSlotView source, BoardSlotView target)
@@ -439,12 +484,28 @@ public class BoardManager : MonoBehaviour
 
     public void CancelPendingPlacement()
     {
+        if (IsSacrificeModeActive())
+        {
+            sacrificeController.Cancel();
+            return;
+        }
+        if (currentMode == sacrificeController)
+            currentMode = null;
+        HideCombatPopup();
         pendingCard = null;
         pendingRevivalCard = null;
         ClearHighlights();
         DeselectHandCard();
         SetHandSacrificeMode(false);
+        SetHandInteractable(true);
         StartDefaultMode();
+    }
+
+    private void InspectSlot(int owner, BoardPosition pos, Card card)
+    {
+        var slot = GetSlotView(owner, pos);
+        var view = slot ? slot.GetComponentInChildren<CardView>() : null;
+        cardPreviewUI?.Show(card, owner, view);
     }
 
     public void OnSlotClicked(int playerId, BoardPosition pos)
@@ -455,7 +516,7 @@ public class BoardManager : MonoBehaviour
             {
                 if (IsSlotFree(playerId, pos)) return;
                 CancelPendingPlacement();
-                if (cardPreviewUI != null) cardPreviewUI.Show(GetUnitAt(playerId, pos));
+                if (cardPreviewUI != null) InspectSlot(playerId, pos, GetUnitAt(playerId, pos));
                 return;
             }
 
@@ -479,7 +540,7 @@ public class BoardManager : MonoBehaviour
                 if (currentMode != null && clickedUnit != null) 
                 {
                     HandleCombatSlotClick(playerId, pos, clickedUnit);
-                    if (cardPreviewUI != null) cardPreviewUI.Show(clickedUnit);
+                    if (cardPreviewUI != null) InspectSlot(playerId, pos, clickedUnit);
                 }
             }
             return;
@@ -488,8 +549,8 @@ public class BoardManager : MonoBehaviour
         Card cardOnSlot = GetUnitAt(playerId, pos);
 
         if (cardOnSlot != null && cardPreviewUI != null) 
-            cardPreviewUI.Show(cardOnSlot);
-        else if (cardOnSlot == null && currentMode == null && cardPreviewUI != null) 
+            InspectSlot(playerId, pos, cardOnSlot);
+        else if (cardOnSlot == null && cardPreviewUI != null) 
             cardPreviewUI.Hide();
 
         HandleCombatSlotClick(playerId, pos, cardOnSlot);
@@ -502,7 +563,12 @@ public class BoardManager : MonoBehaviour
         bool canOpenPopup = playerId == localPlayerId && card != null &&
             !card.hasAttackedThisTurn && (IsAttackMode() || IsMoveMode());
 
-        if (canOpenPopup && IsMoveMode() &&
+        if (canOpenPopup && moveOnNextSelection)
+        {
+            moveOnNextSelection = false;
+            SetCombatAction(pos, true);
+        }
+        else if (canOpenPopup && IsMoveMode() &&
             (moveController.SelectedMover == BoardPosition.None ||
              !moveController.IsValidTarget(pos)))
         {
@@ -607,7 +673,7 @@ public class BoardManager : MonoBehaviour
 
             CreateActionButton("Атака", attackIcon, 44f, () => ChoosePopupAction(false));
             CreateActionButton("Перемещение", moveIcon, 0f, () => ChoosePopupAction(true));
-            CreateActionButton("Скилл", skillIcon, -44f, null);
+            skillButton = CreateActionButton("Скилл", skillIcon, -44f, null);
         }
 
         var slotRect = (RectTransform)slot.transform;
@@ -619,7 +685,7 @@ public class BoardManager : MonoBehaviour
         combatPopup.gameObject.SetActive(true);
     }
 
-    private void CreateActionButton(string label, Sprite icon, float y, UnityEngine.Events.UnityAction action)
+    private Button CreateActionButton(string label, Sprite icon, float y, UnityEngine.Events.UnityAction action)
     {
         var buttonObject = new GameObject(label, typeof(RectTransform), typeof(Image), typeof(Button));
         buttonObject.layer = combatPopup.gameObject.layer;
@@ -643,10 +709,12 @@ public class BoardManager : MonoBehaviour
         button.colors = colors;
         button.interactable = action != null;
         if (action != null) button.onClick.AddListener(action);
+        return button;
     }
 
     private void ChoosePopupAction(bool move)
     {
+        HideSkillHint();
         var card = GetUnitAt(localPlayerId, popupPosition);
         if (TurnManager.Instance == null || TurnManager.Instance.GetCurrentPlayer() != localPlayerId ||
             card == null || card.cardId != popupCardId || card.hasAttackedThisTurn)
@@ -660,6 +728,8 @@ public class BoardManager : MonoBehaviour
 
     private void HideCombatPopup()
     {
+        moveOnNextSelection = false;
+        HideSkillHint();
         if (combatPopup != null) combatPopup.gameObject.SetActive(false);
         popupPosition = BoardPosition.None;
         popupCardId = null;
@@ -757,8 +827,7 @@ public class BoardManager : MonoBehaviour
 
             if (view.transform.parent != slot.transform)
                 view.transform.SetParent(slot.transform, false);
-            if (view != raisedCard || view == attackerView || animateMove)
-                view.transform.localPosition = Vector3.zero;
+            view.transform.localPosition = Vector3.zero;
             view.DisplayCard(card);
         }
 
@@ -778,6 +847,7 @@ public class BoardManager : MonoBehaviour
                 }
             }
         }
+        cardPreviewUI?.RefreshInspectedCard();
         moveController.RefreshTargets();
         if (moveCostSlot != null)
         {
@@ -790,7 +860,7 @@ public class BoardManager : MonoBehaviour
             AnimateConfirmedMove(boardState, existingByCardId, movedCard.cardId);
 
         if (!isNewHit) return;
-        ResetRaisedCard();
+        ClearCombatGlow();
         if (attackerView == null || attackTarget == null)
         {
             ShowImpact(hit);
@@ -873,7 +943,10 @@ public class BoardManager : MonoBehaviour
     {
         newCard.transform.localPosition = Vector3.zero;
         newCard.transform.localRotation = Quaternion.identity;
-        newCard.transform.localScale = Vector3.one;
+        var slotRect = (RectTransform)newCard.transform.parent;
+        var cardRect = (RectTransform)newCard.transform;
+        float scale = Mathf.Min(slotRect.rect.width / cardRect.rect.width, slotRect.rect.height / cardRect.rect.height);
+        newCard.transform.localScale = Vector3.one * scale;
         newCard.DisplayCard(card);
         newCard.SetInteractable(false);
         foreach (var img in newCard.GetComponentsInChildren<UnityEngine.UI.Image>()) img.raycastTarget = false;

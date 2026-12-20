@@ -4,18 +4,19 @@ using System.Text;
 using System.Threading;
 using UnityEngine;
 
-public class GameClient : MonoBehaviour
+public partial class GameClient : MonoBehaviour
 {
     public string serverIP = "127.0.0.1";
     public int serverPort = 7777;
 
     private TcpClient socket;
     private NetworkStream stream;
-    private Thread receiveThread;
+    public readonly System.Collections.Generic.Queue<LobbyChatMessage> ChatHistory = new System.Collections.Generic.Queue<LobbyChatMessage>();
+    public NetworkMessage LatestLobbyState { get; private set; }
     private bool isConnected = false;
     private bool isConnecting = false;
     private int playerId = -1;
-    private StringBuilder messageBuffer = new StringBuilder();
+
 
     private ServerGameState pendingGameState;
 
@@ -33,41 +34,45 @@ public class GameClient : MonoBehaviour
         if (instance == null)
         {
             instance = this;
+            Application.runInBackground = true;
             DontDestroyOnLoad(gameObject);
         }
         else Destroy(gameObject);
     }
 
-    void Start() => MainThreadDispatcher.EnsureCreated();
+    
 
-    public void ConnectToServer(string ip = null)
+    // Keep ownership of each attempt separate so Back can safely cancel it.
+    public async void ConnectToServer(string ip = null)
     {
         if (isConnected || isConnecting) return;
         if (!string.IsNullOrEmpty(ip)) serverIP = ip;
+        MainThreadDispatcher.EnsureCreated();
+        pendingGameState = null;
         isConnecting = true;
-        Thread connectThread = new Thread(AttemptConnection);
-        connectThread.IsBackground = true;
-        connectThread.Start();
-    }
-
-    private void AttemptConnection()
-    {
+        TcpClient attempt = null;
         try
         {
-            socket = new TcpClient();
-            socket.Connect(serverIP, serverPort);
-            stream = socket.GetStream();
-            receiveThread = new Thread(ReceiveData);
-            receiveThread.IsBackground = true;
-            receiveThread.Start();
+            socket = attempt = new TcpClient();
+            await attempt.ConnectAsync(serverIP, serverPort);
+            if (socket != attempt) return;
+            attempt.SendTimeout = 2000;
+            var input = stream = attempt.GetStream();
+            lastPulse = Time.realtimeSinceStartup;
             isConnected = true;
             isConnecting = false;
-            SendMessage(new NetworkMessage { type = "Connect", data = "{}" });
+            var receiver = new Thread(() => ReceiveData(attempt, input)) { IsBackground = true };
+            receiver.Start();
+            SendMessage(new NetworkMessage { type = resumeKey == null ? "Connect" : "Resume", data = resumeKey ?? "{}" });
         }
         catch (Exception ex)
         {
-            isConnecting = false;
-            EnqueueToMainThread(() => OnConnectionFailed?.Invoke(ex.Message));
+            if (socket != attempt) return;
+            socket = null;
+            stream = null;
+            attempt?.Close();
+            isConnecting = isConnected = false;
+            OnConnectionFailed?.Invoke(ex.Message);
         }
     }
 
@@ -84,12 +89,16 @@ public class GameClient : MonoBehaviour
         catch (Exception ex)
         {
             Debug.LogError($"Ошибка отправки: {ex.Message}");
-            EnqueueToMainThread(Disconnect);
+            var source = socket; EnqueueToMainThread(() => { if (socket == source) Disconnect(); });
         }
     }
 
     public void SendGameAction(GameActionMessage action)
     {
+#if UNITY_EDITOR
+        if (SandboxActive) { SandboxAction(action); return; }
+#endif
+        if (Paused || resumeKey != null) return;
         SendMessage(new NetworkMessage { type = "GameAction", data = JsonUtility.ToJson(action) });
     }
 
@@ -155,50 +164,71 @@ public class GameClient : MonoBehaviour
         });
     }
 
-    private void ReceiveData()
+    private void ReceiveData(TcpClient source, NetworkStream input)
     {
+        var messageBuffer = new StringBuilder();
+        var decoder = Encoding.UTF8.GetDecoder();
+        char[] chars = new char[4097];
         byte[] buffer = new byte[4096];
         try
         {
-            while (isConnected && socket.Connected)
+            while (source.Connected)
             {
-                int bytesRead = stream.Read(buffer, 0, buffer.Length);
+                int bytesRead = input.Read(buffer, 0, buffer.Length);
                 if (bytesRead == 0) break;
-                string receivedData = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+                string receivedData = new string(chars, 0, decoder.GetChars(buffer, 0, bytesRead, chars, 0));
                 messageBuffer.Append(receivedData);
                 string[] messages = messageBuffer.ToString().Split('\n');
                 for (int i = 0; i < messages.Length - 1; i++)
                 {
                     string msg = messages[i].Trim();
                     if (!string.IsNullOrEmpty(msg))
-                        ProcessServerMessage(msg);
+                        ProcessServerMessage(msg, source);
                 }
                 messageBuffer.Clear();
                 messageBuffer.Append(messages[messages.Length - 1]);
             }
         }
-        catch (Exception ex) { Debug.LogError($"Ошибка приёма: {ex.Message}"); }
-        finally { EnqueueToMainThread(HandleDisconnection); }
+        catch (Exception ex) when (ex is System.IO.IOException || ex is ObjectDisposedException || ex is SocketException) { }
+        finally { EnqueueToMainThread(() => { if (socket == source) Disconnect(); }); }
     }
 
-    private void ProcessServerMessage(string jsonData)
+    private void ProcessServerMessage(string jsonData, TcpClient source)
     {
         try
         {
             NetworkMessage message = JsonUtility.FromJson<NetworkMessage>(jsonData);
-            EnqueueToMainThread(() => HandleServerMessage(message));
+            EnqueueToMainThread(() => { if (socket == source) HandleServerMessage(message); });
         }
         catch (Exception ex) { Debug.LogError($"Ошибка парсинга: {ex.Message}"); }
     }
 
     private void HandleServerMessage(NetworkMessage message)
     {
+        if (message.type == "LobbyState") LatestLobbyState = message;
         switch (message.type)
         {
+            case "Presence":
+                lastPulse = Time.realtimeSinceStartup;
+                var pulse = JsonUtility.FromJson<Presence>(message.data);
+                Paused = pulse.paused;
+                Seconds = pulse.seconds;
+                break;
+            case "Resumed":
+                ResumeAccepted(JsonUtility.FromJson<StartGameMessage>(message.data));
+                break;
             case "ConnectionResult": HandleConnectionResult(message); break;
+            case "Chat":
+                if (ChatHistory.Count >= 60) ChatHistory.Dequeue();
+                ChatHistory.Enqueue(JsonUtility.FromJson<LobbyChatMessage>(message.data));
+                OnMessageReceived?.Invoke(message);
+                break;
             case "LobbyState":
             case "PlayerDisconnected":
+                OnMessageReceived?.Invoke(message);
+                break;
             case "StartGame":
+                Remember(JsonUtility.FromJson<StartGameMessage>(message.data));
                 OnMessageReceived?.Invoke(message);
                 break;
             case "GameState": HandleGameState(message); break;
@@ -221,6 +251,7 @@ public class GameClient : MonoBehaviour
         try
         {
             var state = JsonUtility.FromJson<ServerGameState>(message.data);
+            if (state.Winner != 0) { Paused=false; ForgetMatch(); }
             pendingGameState = state;
             OnGameStateReceived?.Invoke(state);
         }
@@ -243,27 +274,33 @@ public class GameClient : MonoBehaviour
 
     public void Disconnect()
     {
+#if UNITY_EDITOR
+        if(SandboxActive) { SandboxActive=false; pendingGameState=null; return; }
+#endif
+        resumeKey = null;
+        Paused = false;
         if (!isConnected && !isConnecting) return;
         isConnected = false;
         isConnecting = false;
-        try { receiveThread?.Interrupt(); stream?.Close(); socket?.Close(); } catch { }
+        var previous = socket;
+        socket = null;
+        stream = null;
+        pendingGameState = null;
+        LatestLobbyState = null;
+        ChatHistory.Clear();
+        previous?.Close();
         playerId = -1;
         OnDisconnected?.Invoke();
     }
 
-    private void HandleDisconnection()
-    {
-        if (isConnected || isConnecting)
-        {
-            isConnected = false;
-            isConnecting = false;
-            OnDisconnected?.Invoke();
-        }
-    }
-
     void OnDestroy() { Disconnect(); if (instance == this) instance = null; }
 
+#if UNITY_EDITOR
+    public bool IsConnected => isConnected || SandboxActive;
+#else
     public bool IsConnected => isConnected;
+#endif
     public bool IsConnecting => isConnecting;
     public int PlayerId => playerId;
 }
+

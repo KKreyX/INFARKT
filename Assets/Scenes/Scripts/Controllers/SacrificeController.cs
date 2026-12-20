@@ -42,9 +42,16 @@ public class SacrificeController : IBoardMode
     }
 
     public void OnEnter() { }
-    public void OnExit() => Cancel();
+    public void OnExit() => Close();
 
     public void Cancel()
+    {
+        if (!isActive) return;
+        Close();
+        board.CancelPendingPlacement();
+    }
+
+    private void Close()
     {
         if (!isActive) return;
         isActive = false;
@@ -62,7 +69,6 @@ public class SacrificeController : IBoardMode
             ui.OnCancelled -= OnCancelled; 
             ui.OnSlotCardClicked -= OnSlotCardClicked;
         }
-        board.PlayerHand?.CancelSelection(); 
     }
 
     public void ClearSelection()
@@ -180,16 +186,7 @@ public class SacrificeController : IBoardMode
             GameClient.Instance.SendGameAction(action);
         }
 
-        isActive = false;
-        if (ui != null) 
-        { 
-            ui.Hide(); 
-            ui.OnConfirmed -= OnConfirmed; 
-            ui.OnCancelled -= OnCancelled; 
-            ui.OnSlotCardClicked -= OnSlotCardClicked;
-        }
-        board.ClearHighlights();
-        board.SetHandSacrificeMode(false);
+        Cancel();
     }
 
     private void OnCancelled()
