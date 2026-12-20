@@ -87,7 +87,6 @@ public class CardView : MonoBehaviour
     {
         if (originalScale == Vector3.zero) originalScale = rectTransform.localScale;
         if (originalAnchoredPosition == Vector2.zero) originalAnchoredPosition = rectTransform.anchoredPosition;
-        ResetCardColor();
         UpdateFace();
     }
 
@@ -95,19 +94,7 @@ public class CardView : MonoBehaviour
 
     public void ResetCardColor()
     {
-        Image[] images = GetComponentsInChildren<Image>(true);
-        foreach (Image img in images)
-        {
-            Color c = img.color; c.a = 1f; img.color = c;
-        }
-        CanvasGroup group = GetComponent<CanvasGroup>();
-        if (group != null) group.alpha = 1f;
-
-        TextMeshProUGUI[] texts = GetComponentsInChildren<TextMeshProUGUI>(true);
-        foreach (TextMeshProUGUI txt in texts)
-        {
-            Color c = txt.color; c.a = 1f; txt.color = c;
-        }
+        // Overlays own their opacity, including the spent-unit marker.
         if (cardImage != null) { Color c = cardImage.color; c.a = 1f; cardImage.color = c; }
         if (cardFrame != null) { Color c = cardFrame.color; c.a = 1f; cardFrame.color = c; }
     }

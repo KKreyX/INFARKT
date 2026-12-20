@@ -139,7 +139,7 @@ MonoBehaviour:
     cardImage: {fileID: -9121443452179467104, guid: a48e4cb395106d942bdca04503f60563, type: 3}
     attack: 3
     health: 5
-    actionPointCost: 2
+    actionPointCost: 3
     abilityDescription: 
     armorPhysical: 0
     attackType: 0
@@ -150,10 +150,10 @@ MonoBehaviour:
     cardImage: {fileID: -9121443452179467104, guid: a48e4cb395106d942bdca04503f60563, type: 3}
     attack: 15
     health: 15
-    actionPointCost: 2
+    actionPointCost: 4
     abilityDescription: 
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 1
-    sacrificeAPCost: 3
+    sacrificeAPCost: 4
     isNamed: 1

@@ -110,6 +110,7 @@ public class GameActionMessage
 {
     public string actionType;
     public string cardId;
+    public string targetId;
     public string sacrificeCardId; // для обратной совместимости (не используется)
     public BoardPosition position;
     public BoardPosition fromPos;

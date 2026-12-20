@@ -91,10 +91,19 @@ internal sealed class BattleJournal
                 var view = slot.GetComponentInChildren<CardView>();
                 if(view)
                 {
+                    var tag=view.transform.Find("State label")?.GetComponent<TMPro.TMP_Text>();
+                    if(!tag)
+                    {
+                        tag=MatchUI.Label(view.transform,"",0,65,154,16);
+                        tag.name="State label";
+                    }
+                    var lines=card.statuses.ConvertAll(x=>x.ToString());
+                    if(card.currentCooldown>0) lines.Add("Навык · "+card.currentCooldown);
+                    tag.text=lines.Count==0?"":"<mark=#07131DEE>"+string.Join("\n",lines.ToArray(),0,Mathf.Min(3,lines.Count))+"</mark>";
                     var shade = view.transform.Find("Spent");
                     if(!shade && card.hasAttackedThisTurn)
                     {
-                        var rect = MatchUI.Box(view.transform,"Spent",0,0,0,0,new Color32(2,8,12,137));
+                        var rect = MatchUI.Box(view.transform,"Spent",0,0,0,0,new Color32(2,8,12,80));
                         rect.anchorMin = Vector2.zero;
                         rect.anchorMax = Vector2.one;
                         rect.GetComponent<Image>().raycastTarget = false;

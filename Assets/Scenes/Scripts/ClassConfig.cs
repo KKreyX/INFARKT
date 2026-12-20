@@ -30,6 +30,17 @@ public class ClassConfig : ScriptableObject
             if (spellCards[i] != null) 
                 cards.Add(CreateSpellCard(6 + i, spellCards[i]));
 
+        foreach(var card in cards)
+        {
+            if(card.category!=CardCategory.Unit || card.power==Power.None) continue;
+            var u=card.isSpecialCard?null:unitCards[card.cardIndex];
+            var sp=card.isSpecialCard?specialCards[card.cardIndex]:null;
+            card.specialAbilityName=u!=null?u.skillName:sp.skillName;
+            card.abilityActivationCost=u!=null?u.skillCost:sp.skillCost;
+            card.maxCooldown=card.cooldown=u!=null?u.skillCooldown:sp.skillCooldown;
+            card.hasSpecialAbility=true;
+            card.abilityType=card.power==Power.Blessing || card.power==Power.Penance?AbilityType.Passive:AbilityType.Active;
+        }
         return cards;
     }
 
@@ -44,6 +55,7 @@ public class ClassConfig : ScriptableObject
             health = settings.health,
             maxHealth = settings.health,
             className = this.className,
+            power=settings.power, duration=System.Math.Max(1,settings.duration),
             armorPhysical = settings.armorPhysical,
             attackType = settings.attackType,
             requiresSacrifice = settings.requiresSacrifice,
@@ -66,6 +78,7 @@ public class ClassConfig : ScriptableObject
             health = settings.health,
             maxHealth = settings.health,
             className = this.className,
+            power=settings.power, duration=System.Math.Max(1,settings.duration),
             armorPhysical = settings.armorPhysical,
             attackType = settings.attackType,
             requiresSacrifice = settings.requiresSacrifice,
@@ -84,6 +97,7 @@ public class ClassConfig : ScriptableObject
             settings.actionPointCost, CardCategory.Spell, (value - 6), false)
         {
             className = this.className,
+            power=settings.power, duration=System.Math.Max(1,settings.duration),
             isArcane = settings.isArcane,
             abilityType = settings.isArcane ? AbilityType.Arcane : AbilityType.Spell,
             cooldown = System.Math.Max(1, settings.cooldown),
@@ -109,9 +123,14 @@ public class ClassConfig : ScriptableObject
 [System.Serializable]
 public class UnitCardSettings
 {
+    public Power power;
+    [Min(1)] public int duration = 1;
     public string cardName = "";
     public Sprite cardImage;
-    [Range(0, 20)] public int attack = 1;
+    [Range(0,5)] public int skillCost;
+    [Min(1)] public int skillCooldown = 1;
+    public string skillName;
+    [Range(0,20)] public int attack = 1;
     [Range(0, 20)] public int health = 2;
     [Range(0, 10)] public int actionPointCost = 1;
     [TextArea(1, 3)] public string abilityDescription = "";
@@ -126,6 +145,8 @@ public class UnitCardSettings
 [System.Serializable]
 public class SpellCardSettings
 {
+    public Power power;
+    [Min(1)] public int duration = 1;
     public string cardName = "";
     public Sprite cardImage;
     [TextArea(2, 4)] public string description = "";
@@ -138,9 +159,14 @@ public class SpellCardSettings
 [System.Serializable]
 public class SpecialCardSettings
 {
+    public Power power;
+    [Min(1)] public int duration = 1;
     public string cardName = "";
     public Sprite cardImage;
-    [Range(0, 20)] public int attack = 3;
+    [Range(0,5)] public int skillCost;
+    [Min(1)] public int skillCooldown = 1;
+    public string skillName;
+    [Range(0,20)] public int attack = 3;
     [Range(0, 20)] public int health = 5;
     [Range(0, 10)] public int actionPointCost = 2;
     [TextArea(1, 3)] public string abilityDescription = "";

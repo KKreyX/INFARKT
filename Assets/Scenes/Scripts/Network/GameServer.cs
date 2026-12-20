@@ -84,6 +84,7 @@ public partial class GameServer
         var player = gameState.GetPlayer(playerId);
         if (player == null) return;
 
+        reactionLog = "";
         bool success = false;
 
         var source = gameState.GetUnitAt(playerId, action.fromPos);
@@ -92,8 +93,9 @@ public partial class GameServer
         switch (action.actionType)
         {
             case "PlaceUnit": success = HandlePlaceUnit(playerId, player, action); break;
-            case "CastFromHand": success = player.Cast(action.cardId, true); break;
-            case "Recast": success = player.Cast(action.cardId, false); break;
+            case "Skill": success = Activate(player,source,action); break;
+            case "CastFromHand":
+            case "Recast": success = Magic(player,action); break;
             case "SacrificeForSpecial": success = HandleSacrificeForSpecial(playerId, player, action); break;
             case "ReviveUnit": success = HandleReviveUnit(playerId, player, action); break;
             case "ResetHand": success = HandleResetHand(player); break;
@@ -108,7 +110,7 @@ public partial class GameServer
                 player.actedThisTurn = true;
             gameState.eventNumber++;
             gameState.eventPlayer = playerId;
-            gameState.publicEvent = Describe(action, player, source, target, hp, enemyHp);
+            gameState.publicEvent = Describe(action, player, source, target, hp, enemyHp) + reactionLog;
 #if DEDICATED
             Publish();
 #endif
@@ -128,6 +130,7 @@ public partial class GameServer
         int enemyLoss = enemyHp - gameState.GetPlayer(3-p.playerId).health;
         switch(a.actionType)
         {
+            case "Skill": return source.specialAbilityName;
             case "PlaceUnit": return "Призыв: " + NameOf(gameState.GetUnitAt(p.playerId,a.position)) + " • " + a.position;
             case "ReviveUnit": return "Воскрешение: " + NameOf(gameState.GetUnitAt(p.playerId,a.position)) + " • " + a.position;
             case "MoveUnit": return NameOf(source) + ": " + a.fromPos + " › " + a.toPos;
@@ -173,6 +176,7 @@ public partial class GameServer
 
         if (!gameState.IsSlotFree(playerId, action.position)) return false;
         
+        if(card.blessed) Apply(card,StatusKind.Blessing,card,2);
         gameState.PlaceUnit(playerId, action.position, card);
         player.hand.Remove(card);
         player.actionPoints -= costToPay;
@@ -207,7 +211,8 @@ public partial class GameServer
             else specialSac = found;
         }
 
-        if (normalSac == null || specialSac == null) return false;
+        if (normalSac == null || specialSac == null || specialSac==card) return false;
+        card.blessed = normalSac.power==Power.Blessing && normalSac.PassiveEnabled;
 
         foreach (string id in action.sacrificeIds)
         {
@@ -260,6 +265,7 @@ public partial class GameServer
 
     private void SendToEternalSleep(ServerGameState.PlayerState player, Card card, int turns)
     {
+        CleanDeath(card);
         if (card.cardType == CardType.Number) return;
         card.sleepTimer = turns;
         card.sleepTickPlayer = gameState.currentPlayerId;
@@ -317,14 +323,14 @@ public partial class GameServer
         return targets;
     }
 
-    private bool HandleAttack(int playerId, GameActionMessage action)
+    private bool HandleAttack(int playerId, GameActionMessage action, bool reaction=false)
     {
         var player = gameState.GetPlayer(playerId);
         if (player == null) return false;
 
         var attacker = gameState.GetUnitAt(playerId, action.fromPos);
-        if (attacker == null || attacker.hasAttackedThisTurn) return false;
-        if (player.actionPoints < 1) return false;
+        if (attacker == null || attacker.Stunned || (!reaction && attacker.hasAttackedThisTurn)) return false;
+        if (!reaction && player.actionPoints < 1) return false;
 
         var validTargets = GetValidAttackTargets(action.fromPos, playerId);
         if (!validTargets.Contains(action.targetPosition)) return false;
@@ -371,7 +377,8 @@ public partial class GameServer
             counterDamage = -1
         };
 
-        bool counterAttack = (!targetDied || overkill < 2);
+        if(!targetDied && attacker.power==Power.Penance && attacker.PassiveEnabled) Apply(targetUnit,StatusKind.Penance,attacker,attacker.duration);
+        bool counterAttack = !reaction && !targetUnit.Stunned && (!targetDied || overkill < 2);
         if (counterAttack)
         {
             gameState.lastCardHit.counterAbsorbed = Clamp(attacker.armorPhysical, 0, Math.Max(0, targetUnit.attack));
@@ -400,6 +407,7 @@ public partial class GameServer
             SendToEternalSleep(player, attacker, turns);
         }
 
+        if(reaction) return true;
         player.actionPoints -= 1;
         attacker.hasAttackedThisTurn = true;
         player.attackedThisTurn = true;
@@ -409,6 +417,7 @@ public partial class GameServer
     private bool HandleEndTurn(int playerId)
     {
         int nextPlayer = (gameState.currentPlayerId == 1) ? 2 : 1;
+        TickPowers(nextPlayer);
         gameState.currentPlayerId = nextPlayer;
 
         if (nextPlayer == 1) gameState.round++;

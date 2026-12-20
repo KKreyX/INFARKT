@@ -43,7 +43,7 @@ Shader "Infrakt/IrisCurrent"
      uv+=.5*d*smoothstep(.22,.74,r)*(1-smoothstep(.78,1,max(abs(p.x),abs(p.y))));
    }
    fixed4 c=tex2D(_MainTex,uv)*i.col;
-   if(_Ash>.5) c.rgb=dot(c.rgb,float3(.299,.587,.114))*.63+float3(.15,.16,.17);
+   if(_Ash>.5) c.rgb=dot(c.rgb,float3(.299,.587,.114))*.94+.06;
    #ifdef UNITY_UI_CLIP_RECT
    c.a*=UnityGet2DClipping(i.local,_ClipRect);
    #endif

@@ -22,6 +22,14 @@ public class InfraktSandbox : EditorWindow
         var configs=CardLibrary.Instance.classConfigs.Where(c=>c).ToArray();
         if(configs.Length<4) return;
         string[] names=configs.Select(c=>c.className).ToArray();
+        if(GUILayout.Button("Ищущие · выбрать для теста"))
+        {
+            group=System.Array.FindIndex(configs,c=>c.className=="Ищущие");
+            if(group<0) group=0;
+            index=0;
+            if(!client.SandboxActive)
+                picks=new[]{group}.Concat(Enumerable.Range(0,configs.Length).Where(i=>i!=group).Take(3)).ToArray();
+        }
         scroll=EditorGUILayout.BeginScrollView(scroll);
         EditorGUILayout.LabelField("Колоды",EditorStyles.boldLabel);
         for(int i=0;i<4;i++) picks[i]=EditorGUILayout.Popup($"Игрок {1+i/2} • класс {1+i%2}",picks[i],names);

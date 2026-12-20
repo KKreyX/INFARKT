@@ -87,13 +87,15 @@ public class CardPreviewUI : MonoBehaviour
     private void Cast()
     {
         if (offeredSpell == null || !castButton.interactable || !GameClient.Instance) return;
-        GameClient.Instance.SendGameAction(new GameActionMessage
+        var spell=offeredSpell;
+        var message=new GameActionMessage
         {
             actionType = fromHand ? "CastFromHand" : "Recast",
             cardId = offeredSpell.cardId
-        });
+        };
         if (fromHand) BoardManager.Instance.CancelPendingPlacement();
         Hide();
+        BoardManager.Instance.BeginPower(spell,message);
     }
     private int inspectedOwner;
 
@@ -248,6 +250,9 @@ public class CardPreviewUI : MonoBehaviour
         else
             active = JoinEffect(card.specialAbilityName, card.abilityDescription);
 
+        if(card.abilityType==AbilityType.Active)
+            active+=$"\n{card.SkillCost} ОД · Перезарядка {card.cooldown} · Осталось {card.currentCooldown}";
+        if(card.statuses!=null) foreach(var status in card.statuses) active+="\n<color=#FFBF86>"+status+"</color>";
         if (string.IsNullOrWhiteSpace(active)) active = "—";
         if (string.IsNullOrWhiteSpace(passive)) passive = "—";
         return $"<b><color=#8CDECF>Активный</color> эффект:</b>\n{active}\n\n" +

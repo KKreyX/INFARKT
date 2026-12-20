@@ -41,5 +41,5 @@ a.destroy();b.destroy();await delay(500);assert.strictEqual(child.exitCode,0);
 assert.strictEqual(JSON.parse(fs.readFileSync(dir+'/result.json')).winner,2);
 console.log('Concede: P2 wins');fs.writeFileSync(dir+'/match.json',saved);
 
-let file=dir+'/match.json',v=JSON.parse(fs.readFileSync(file));v.remaining=[2,300];fs.writeFileSync(file,JSON.stringify(v));await launch(true);b=await connect(l);await b.get('Resumed');await b.get('GameState',m=>m.timeoutWinner===2);console.log('Timeout win OK'); b.destroy(); await delay(400);assert.strictEqual(child.exitCode,0);console.log('Clean exit')
+let file=dir+'/match.json',v=JSON.parse(fs.readFileSync(file));v.remaining=[2,300];v.utc=621355968000000000+Date.now()*10000;fs.writeFileSync(file,JSON.stringify(v));await launch(true);b=await connect(l);await b.get('Resumed');await b.get('GameState',m=>m.timeoutWinner===2);console.log('Timeout win OK'); b.destroy(); await delay(400);assert.strictEqual(child.exitCode,0);console.log('Clean exit')
 })().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>{for(let s of clients)s.destroy();child?.kill()})

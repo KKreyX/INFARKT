@@ -7,6 +7,8 @@ public class ServerGameState
     [System.Serializable]
     public class PlayerState
     {
+        public int silence, sealedArcana;
+        public bool sight;
         public int playerId = 1;
         public int health = 30;
         public int actionPoints = 5;
@@ -87,11 +89,13 @@ public class ServerGameState
         var snapshot = (ServerGameState)MemberwiseClone();
         if (id != 1) snapshot.player1 = player1.PublicView();
         if (id != 2) snapshot.player2 = player2.PublicView();
+        if ((id==1 || id==2) && GetPlayer(id).sight)
+            snapshot.GetPlayer(3-id).arcanum = GetPlayer(3-id).arcanum.ConvertAll(c=>c.PublicSpell());
         return snapshot;
     }
 
     public static int RevivalCost(Card card) =>
-        card.cardType == CardType.K || card.cardType == CardType.T ? 3 : 2;
+        card.cardType == CardType.T ? 4 : card.cardType == CardType.K ? 3 : 2;
 
     public PlayerState player1 = new PlayerState { playerId = 1 };
     public PlayerState player2 = new PlayerState { playerId = 2 };
@@ -128,6 +132,8 @@ public class ServerGameState
         int cost = viaCenter ? 2 : 1;
         var card = GetUnitAt(playerId, from);
         if (GetPlayer(playerId).actionPoints < cost || card == null ||
+            card.Stunned || GetUnitAt(playerId,to)?.Stunned==true ||
+            (viaCenter && GetUnitAt(playerId,BoardPosition.C)?.Stunned==true) ||
             card.hasAttackedThisTurn || GetUnitAt(playerId, to)?.hasAttackedThisTurn == true ||
             (viaCenter && GetUnitAt(playerId, BoardPosition.C)?.hasAttackedThisTurn == true))
             return 0;

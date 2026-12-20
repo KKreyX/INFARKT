@@ -10,6 +10,19 @@ public enum BoardPosition { None, L, P, C, S, G }
 [System.Serializable]
 public class Card
 {
+    public Power power;
+    public int duration = 1;
+    public string markedId;
+    public bool blessed;
+    public List<UnitStatus> statuses = new List<UnitStatus>();
+    public bool Has(StatusKind kind) => statuses.Exists(s=>s.kind==kind);
+    public bool Stunned => Has(StatusKind.Stun);
+    public bool PassiveEnabled => !Stunned && !Has(StatusKind.Shackles);
+    public int SkillCost => abilityActivationCost + statuses.FindAll(s=>s.kind==StatusKind.Penance).Count;
+    public bool NeedsTarget => power==Power.Punishment || power==Power.Stigmata || power==Power.Sanctuary || power==Power.Shackles || power==Power.Inquisition;
+    public bool Allows(Card target, int side) => target!=null &&
+        (power==Power.Sanctuary || power==Power.Shackles || target.ownerId!=side) &&
+        (isArcane || (!target.Has(StatusKind.Blessing) && !target.Has(StatusKind.Sanctuary)));
     public string cardName;
     public CardType cardType;
     public int baseValue;

@@ -170,6 +170,12 @@ public class BoardManager : MonoBehaviour
         if (GameClient.Instance && GameClient.Instance.Paused) return;
         if (GameManager.Instance && (GameManager.Instance.HistoryOpen || GameManager.Instance.MenuOpen)) return;
         if ((State?.Winner ?? 0) != 0 || (eternalSleepUI && eternalSleepUI.IsOpen)) return;
+        if(ChoosingTarget)
+        {
+            if(Input.GetMouseButtonDown(1) || State.currentPlayerId!=localPlayerId)
+            {DeactivateCurrent(); StartDefaultMode();}
+            return;
+        }
         HandleCombatKeys();
         if (Input.GetKeyDown(KeyCode.Escape))
         {
@@ -411,9 +417,10 @@ public class BoardManager : MonoBehaviour
         get
         {
             if (State?.currentPlayerId != localPlayerId) return 0;
+            if(ChoosingTarget) return targeting.actionType=="Skill"?targetingCard.SkillCost:targetingCard.actionPointCost;
             if (pendingCard != null) return pendingCard.isSacrificePaid ? 0 : pendingCard.actionPointCost;
             if (pendingRevivalCard != null)
-                return pendingRevivalCard.cardType == CardType.K || pendingRevivalCard.cardType == CardType.T ? 3 : 2;
+                return ServerGameState.RevivalCost(pendingRevivalCard);
             if (IsSacrificeModeActive()) return sacrificeController.ActionPointCost;
             if (IsMoveMode() && moveCostSlot != null) return moveController.GetTargetCost(moveCostSlot.position);
             if (IsAttackMode() && attackController.SelectedAttacker != BoardPosition.None) return 1;
@@ -474,6 +481,7 @@ public class BoardManager : MonoBehaviour
 
     public void DeactivateCurrent()
     {
+        targeting=null; targetingCard=null;
         HideCombatPopup();
         if (currentMode != null) { currentMode.OnExit(); currentMode = null; }
         pendingCard = null;
@@ -508,8 +516,55 @@ public class BoardManager : MonoBehaviour
         cardPreviewUI?.Show(card, owner, view);
     }
 
+    GameActionMessage targeting;
+    Card targetingCard;
+    public bool ChoosingTarget => targeting!=null;
+    public void BeginPower(Card card,GameActionMessage message)
+    {
+        if(eternalSleepUI && eternalSleepUI.IsOpen) eternalSleepUI.Hide();
+        DeactivateCurrent();
+        if(!card.NeedsTarget)
+        {
+            StartDefaultMode();
+            GameClient.Instance.SendGameAction(message);
+            return;
+        }
+        bool found=false;
+        foreach(var slot in slotViews)
+        {
+            bool valid=card.Allows(GetUnitAt(slot.ownerId,slot.position),localPlayerId);
+            slot.SetHighlightMode(valid,slot.ownerId==localPlayerId?CardView.Friendly:CardView.Hostile);
+            found|=valid;
+        }
+        if(!found){StartDefaultMode();return;}
+        targeting=message;
+        targetingCard=card;
+        SetHandInteractable(false);
+    }
+
+    void UseSkill()
+    {
+        var c=GetUnitAt(localPlayerId,popupPosition);
+        if(c==null || c.cardId!=popupCardId || !Available(c)){ShowUnavailableSkill();return;}
+        BeginPower(c,new GameActionMessage{actionType="Skill",fromPos=popupPosition,cardId=c.cardId});
+    }
+
+    bool Available(Card c)=>c!=null && State.currentPlayerId==localPlayerId && !c.Stunned &&
+        c.abilityType==AbilityType.Active && c.currentCooldown<=0 && State.GetPlayer(localPlayerId).actionPoints>=c.SkillCost;
+
     public void OnSlotClicked(int playerId, BoardPosition pos)
     {
+        if(targeting!=null)
+        {
+            var t=GetUnitAt(playerId,pos);
+            if(!targetingCard.Allows(t,localPlayerId)) return;
+            var message=targeting;
+            message.targetId=t.cardId;
+            DeactivateCurrent();
+            StartDefaultMode();
+            GameClient.Instance.SendGameAction(message);
+            return;
+        }
         if (pendingCard != null || pendingRevivalCard != null)
         {
             if (playerId != localPlayerId)
@@ -560,6 +615,8 @@ public class BoardManager : MonoBehaviour
     {
         if (moveAnimation != null || attackAnimation != null) return;
 
+        if(playerId==localPlayerId && card!=null && card.hasAttackedThisTurn && Available(card))
+        {ShowCombatPopup(pos,card.cardId);return;}
         bool canOpenPopup = playerId == localPlayerId && card != null &&
             !card.hasAttackedThisTurn && (IsAttackMode() || IsMoveMode());
 
@@ -673,7 +730,7 @@ public class BoardManager : MonoBehaviour
 
             CreateActionButton("Атака", attackIcon, 44f, () => ChoosePopupAction(false));
             CreateActionButton("Перемещение", moveIcon, 0f, () => ChoosePopupAction(true));
-            skillButton = CreateActionButton("Скилл", skillIcon, -44f, null);
+            skillButton = CreateActionButton("Скилл", skillIcon, -44f, UseSkill);
         }
 
         var slotRect = (RectTransform)slot.transform;
@@ -682,6 +739,7 @@ public class BoardManager : MonoBehaviour
         combatPopup.SetAsLastSibling();
         popupPosition = pos;
         popupCardId = cardId;
+        skillButton.interactable=Available(GetUnitAt(localPlayerId,pos));
         combatPopup.gameObject.SetActive(true);
     }
 

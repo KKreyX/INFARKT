@@ -57,7 +57,7 @@ public class EternalSleepUI : MonoBehaviour
     private enum Zone { Sleep, Book, Arcanum }
     private Zone zone;
     private TMP_Text heading;
-    private Button book, arcanum;
+    private Button book, arcanum, foreign;
     private static Sprite seal;
     private static Sprite mistSeal;
     private static Sprite halo;
@@ -127,7 +127,7 @@ public class EternalSleepUI : MonoBehaviour
 
     private void Open(Zone target, bool opponent = false)
     {
-        if (opponent && target == Zone.Arcanum) return;
+        if (opponent && target == Zone.Arcanum && !BoardManager.Instance.State.GetPlayer(BoardManager.Instance.LocalPlayerId).sight) return;
         zone = target;
         waiting=false;
         int local = BoardManager.Instance.LocalPlayerId;
@@ -139,6 +139,12 @@ public class EternalSleepUI : MonoBehaviour
         var board = BoardManager.Instance;
         if (!book || !board || board.State == null) return;
         var local = board.State.GetPlayer(board.LocalPlayerId);
+        if(foreign){
+            foreign.interactable=local.sight;
+            foreign.image.raycastTarget=local.sight;
+            foreign.image.color=local.sight?Color.white:new Color(.31f,.74f,.96f);
+        }
+        if(IsOpen && zone==Zone.Arcanum && owner!=board.LocalPlayerId && !local.sight) Hide();
         player1Button.transform.Find("Ready").gameObject.SetActive(local.eternalSleep.Exists(c => c.sleepTimer <= 0));
         book.transform.Find("Ready").gameObject.SetActive(local.etherBook.Exists(c => c.ReadyToCast));
         arcanum.transform.Find("Ready").gameObject.SetActive(local.arcanum.Exists(c => c.ReadyToCast));
@@ -166,7 +172,7 @@ public class EternalSleepUI : MonoBehaviour
         ZoneButton(canvas.transform, "Вечный сон", 666, 0, Zone.Sleep, player1Button);
         book = ZoneButton(canvas.transform, "Книга Этера", 668, -211, Zone.Book);
         arcanum = ZoneButton(canvas.transform, "Арканум", 139, -375, Zone.Arcanum);
-        ZoneButton(canvas.transform, "Арканум соперника", 139, 375, Zone.Arcanum, opponent: true);
+        foreign=ZoneButton(canvas.transform, "Арканум соперника", 139, 375, Zone.Arcanum, opponent: true);
         RefreshIndicators();
         backdrop = MatchUI.Box(canvas.transform, "Sleep backdrop", 0, 0, 0, 0, new Color32(2, 6, 9, 70));
         backdrop.anchorMin = Vector2.zero;
@@ -235,6 +241,7 @@ public class EternalSleepUI : MonoBehaviour
         iris.anchorMax=Vector2.one;
         irisImage=iris.GetComponent<Image>();
         irisImage.raycastTarget=false;
+        irisImage.color=new Color32(255,255,255,176);
         var shader=Resources.Load<Shader>("IrisCurrent");
         if(shader)
         {
@@ -264,7 +271,7 @@ public class EternalSleepUI : MonoBehaviour
     {
         waiting=second;
         int local=BoardManager.Instance.LocalPlayerId;
-        OpenForPlayer(second && zone!=Zone.Arcanum ? 3-local : local);
+        OpenForPlayer(zone==Zone.Arcanum ? owner : second ? 3-local : local);
     }
 
     void StyleZone(bool first)
@@ -277,7 +284,7 @@ public class EternalSleepUI : MonoBehaviour
         backdrop.Find("Close zone").gameObject.SetActive(full);
         dismiss.gameObject.SetActive(!full);
         panel.GetComponent<Image>().color=full?Color.clear:new Color32(10,20,23,252);
-        backdrop.GetComponent<Image>().color=new Color32(1,6,10,full?(byte)255:(byte)110);
+        backdrop.GetComponent<Image>().color=new Color32(1,6,10,full?(byte)165:(byte)110);
         if(first)
         {
             focus=0;
@@ -364,7 +371,7 @@ public class EternalSleepUI : MonoBehaviour
         owner = playerId;
         if (zone == Zone.Arcanum)
         {
-            owner=board.LocalPlayerId;
+            if(owner!=board.LocalPlayerId && !board.State.GetPlayer(board.LocalPlayerId).sight){ Hide(); return; }
             var stored=board.State.GetPlayer(owner).arcanum;
             if(first) waiting=stored.Count>0 && !stored.Exists(c=>c.ReadyToCast);
         }
@@ -389,6 +396,7 @@ public class EternalSleepUI : MonoBehaviour
         var board = BoardManager.Instance;
         var state = board.State;
         bool local = owner == board.LocalPlayerId;
+        if(zone==Zone.Arcanum && !local && !state.GetPlayer(board.LocalPlayerId).sight){Hide();return;}
         bool second=zone==Zone.Arcanum ? waiting : !local;
         bool bookLayout=zone==Zone.Book;
         foreach(var b in new[]{own,enemy})
@@ -435,9 +443,13 @@ public class EternalSleepUI : MonoBehaviour
             {
                 if(ash)
                     foreach(var img in view.GetComponentsInChildren<Image>(true)) img.material=ash;
-                var shade=MatchUI.Box(view.transform,"Veil",0,0,160,210,new Color32(188,202,210,48));
-                shade.GetComponent<Image>().raycastTarget=false;
-                var digit=MatchUI.Label(shade,card.sleepTimer.ToString(),0,0,150,78);
+                foreach(var label in view.GetComponentsInChildren<TMP_Text>(true))
+                {
+                    float luminance=label.color.grayscale;
+                    label.color=new Color(luminance,luminance,luminance,label.color.a);
+                }
+                var digit=MatchUI.Label(view.transform,card.sleepTimer.ToString(),0,0,150,78);
+                digit.color=Color.white;
                 digit.fontStyle=FontStyles.Bold;
                 digit.outlineColor=new Color32(4,10,14,255);
                 digit.outlineWidth=.27f;

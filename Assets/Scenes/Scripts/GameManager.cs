@@ -297,7 +297,11 @@ public class GameManager : MonoBehaviour
         }
         else if(waitPanel) waitPanel.gameObject.SetActive(false);
         if (!finished && isInitialized && !SceneFade.Busy && Input.GetKeyDown(KeyCode.Escape) &&
-            (!boardManager.SacrificeUI || boardManager.SacrificeUI.CancelFrame!=Time.frameCount)) EscapeMenu();
+            (!boardManager.SacrificeUI || boardManager.SacrificeUI.CancelFrame!=Time.frameCount))
+        {
+            if(boardManager.ChoosingTarget){boardManager.DeactivateCurrent();boardManager.StartDefaultMode();}
+            else EscapeMenu();
+        }
         if(MenuOpen) escapePanel.SetAsLastSibling();
         if (currentState == null) return;
         localPointsView?.Display(currentState.GetPlayer(localPlayerId).actionPoints, boardManager.PreviewActionPointCost);

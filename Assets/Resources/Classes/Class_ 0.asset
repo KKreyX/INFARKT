@@ -27,11 +27,16 @@ MonoBehaviour:
     sacrificeAPCost: 0
     isNamed: 0
   - cardName: 
+    power: 1
+    duration: 2
+    skillName: Благословение
+    skillCost: 0
+    skillCooldown: 1
     cardImage: {fileID: 1424241816696881433, guid: ea296f3088b762f48b00e5548cbc73a0, type: 3}
     attack: 1
     health: 2
     actionPointCost: 1
-    abilityDescription: 
+    abilityDescription: При жертве двойки призванный юнит невосприимчив к активным навыкам и заклинаниям два полных хода.
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 0
@@ -71,89 +76,124 @@ MonoBehaviour:
     sacrificeAPCost: 0
     isNamed: 0
   spellCards:
-  - cardName: 
+  - cardName: Путы
+    power: 7
+    duration: 1
     cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
-    description: 
+    description: Отключают все пассивные способности юнита на один ход.
+    actionPointCost: 2
+    isArcane: 0
+    cooldown: 3
+  - cardName: Печать безмолвия
+    power: 8
+    duration: 1
+    cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
+    description: Отключает Арканум противника на один ход. Новые арканы можно устанавливать.
+    actionPointCost: 2
+    isArcane: 0
+    cooldown: 3
+  - cardName: Всевидение
+    power: 9
+    duration: 1
+    cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
+    description: Открывает Арканум противника до конца вашей фазы. Нажмите на его кнопку.
     actionPointCost: 1
     isArcane: 0
-    cooldown: 1
-  - cardName: 
+    cooldown: 2
+  - cardName: Инквизиция
+    power: 10
+    duration: 1
     cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
-    description: 
-    actionPointCost: 1
-    isArcane: 0
-    cooldown: 1
-  - cardName: 
-    cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
-    description: 
-    actionPointCost: 1
-    isArcane: 0
-    cooldown: 1
-  - cardName: 
-    cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
-    description: 
-    actionPointCost: 1
+    description: Когда выбранный враг применит навык, оглушает его на один ход.
+    actionPointCost: 2
     isArcane: 1
-    cooldown: 1
-  - cardName: 
+    cooldown: 3
+  - cardName: Анафема
+    power: 11
+    duration: 1
     cardImage: {fileID: -1784782533756910241, guid: 152a54adc6d46794cac5e506c3f15e58, type: 3}
-    description: 
-    actionPointCost: 1
+    description: Блокирует следующее заклинание противника.
+    actionPointCost: 2
     isArcane: 1
-    cooldown: 1
+    cooldown: 3
   specialCards:
   - cardName: 
+    power: 2
+    duration: 1
+    skillName: Епитимья
+    skillCost: 0
+    skillCooldown: 1
     cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
-    attack: 3
-    health: 5
+    attack: 2
+    health: 6
     actionPointCost: 2
-    abilityDescription: 
+    abilityDescription: После обычной атаки навык цели стоит на 1 ОД больше один полный ход. Складывается.
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 0
     sacrificeAPCost: 0
     isNamed: 1
   - cardName: 
+    power: 3
+    duration: 1
+    skillName: Неприкосновенность
+    skillCost: 2
+    skillCooldown: 1
     cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
-    attack: 3
-    health: 5
+    attack: 2
+    health: 6
     actionPointCost: 2
-    abilityDescription: 
+    abilityDescription: На один ход запрещает применять к юниту активные навыки и заклинания обеих сторон. Не снимает эффекты.
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 0
     sacrificeAPCost: 0
     isNamed: 1
   - cardName: 
+    power: 4
+    duration: 1
+    skillName: Наказание
+    skillCost: 1
+    skillCooldown: 1
     cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
-    attack: 3
-    health: 5
+    attack: 2
+    health: 6
     actionPointCost: 2
-    abilityDescription: 
+    abilityDescription: На один ход отмечает врага. При применении навыка в зоне атаки Джокер один раз бьёт бесплатно без контратаки.
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 0
     sacrificeAPCost: 0
     isNamed: 1
   - cardName: 
+    power: 5
+    duration: 1
+    skillName: Стигмы
+    skillCost: 2
+    skillCooldown: 1
     cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
-    attack: 18
-    health: 18
-    actionPointCost: 2
-    abilityDescription: 
-    armorPhysical: 0
-    attackType: 0
-    requiresSacrifice: 1
-    sacrificeAPCost: 2
-    isNamed: 1
-  - cardName: 
-    cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
-    attack: 15
-    health: 15
-    actionPointCost: 2
-    abilityDescription: 
+    attack: 2
+    health: 7
+    actionPointCost: 3
+    abilityDescription: Один ход враг получает 2 урона за каждое применение активного навыка.
     armorPhysical: 0
     attackType: 0
     requiresSacrifice: 1
     sacrificeAPCost: 3
+    isNamed: 1
+  - cardName: 
+    power: 6
+    duration: 1
+    skillName: Конец магии
+    skillCost: 2
+    skillCooldown: 2
+    cardImage: {fileID: 8987148733912868651, guid: a86e9eb21bd6b6d4d8e5d61a5b24cd7d, type: 3}
+    attack: 2
+    health: 8
+    actionPointCost: 4
+    abilityDescription: На один ход заклинания противника теряют эффект. ОД и перезарядка расходуются.
+    armorPhysical: 0
+    attackType: 0
+    requiresSacrifice: 1
+    sacrificeAPCost: 4
     isNamed: 1
